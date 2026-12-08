@@ -11,6 +11,7 @@ Five CNNs are compared on the same data and the same scene-wise split.
 | 4 | ResNet50, pretrained on ImageNet | [04_resnet50.ipynb](notebooks/04_resnet50.ipynb) | [results/resnet50](results/resnet50) |
 | 5 | ConvNeXt-Tiny, pretrained on ImageNet | [05_convnext_tiny.ipynb](notebooks/05_convnext_tiny.ipynb) | [results/convnext_tiny](results/convnext_tiny) |
 | - | LIME explanations of a trained model (step 1: a few test images) | [06_lime.ipynb](notebooks/06_lime.ipynb) | [results/lime](results/lime) |
+| - | LIME explanations of every test image (step 2) | [07_lime_test_set.ipynb](notebooks/07_lime_test_set.ipynb) | [results/lime_test](results/lime_test) |
 
 A results folder appears once its notebook has been run and saved.
 
@@ -25,9 +26,9 @@ src/
   report.py     test summary over seeds, per-class / per-scene analysis, all figures
   explain.py    LIME (own implementation, SLIC superpixels from scikit-image), example choice, LIME figures
   env.py        Colab or own computer, dataset download, saving results to GitHub / Google Drive
-notebooks/      one notebook per model; they only call the code in src/
+notebooks/      one notebook per model (01-05) and for LIME (06-07); they only call the code in src/
 results/        figures and result files of every model (no weights), written by the notebooks;
-                LIME results in results/lime/<model>/
+                LIME results in results/lime/<model>/ and results/lime_test/<model>/
 requirements.txt
 ```
 
@@ -119,7 +120,19 @@ image of the same material from another scene; for wrong predictions both the pr
 explained. Outputs in `results/lime/<model>/`: one figure per image, an overview figure,
 `<model>_lime_examples.csv` (top superpixels, probability, fidelity R2 per explanation) and `<model>_lime_summary.json`.
 
-The notebook uses the analysed run of the model (best validation accuracy, from its `summary.json`). Its weights
+**Step 2**: `notebooks/07_lime_test_set.ipynb` explains all 375 test images with the same code and settings
+(about 1 hour on a Colab T4). It can be interrupted: run it again and it continues where it stopped; every 25 images
+a backup goes to Google Drive. Outputs in `outputs/lime_test/<model>/`:
+* `figures/explanations/<true class>/` - one figure per image (`..._correct.jpg` or `..._wrong-as-<class>.jpg`)
+* `results/explanations/*.npz` - the raw LIME result per image: superpixel map, weight of every superpixel,
+  probabilities of all 15 classes, fidelity
+* `results/<model>_lime_test_explanations.csv` - one row per explanation; `_lime_test_summary.json`,
+  `figures/<model>_lime_test_fidelity.png`, `figures/<model>_lime_test_wrong_overview.png`
+
+Google Drive (`thesis_results/lime_test/<model>/`) gets everything; GitHub (`results/lime_test/<model>/`) gets
+everything except the two `explanations/` folders (about 150 MB, too large for git).
+
+The notebooks use the analysed run of the model (best validation accuracy, from its `summary.json`). Its weights
 are taken from `outputs/<model>/weights/`, or else from Google Drive (`thesis_results/<model>/weights/`).
 Run it on a GPU: about 2 s per explanation, on a CPU about 10 minutes.
 

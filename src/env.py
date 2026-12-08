@@ -87,14 +87,16 @@ def _name(out_dir):
     return os.path.relpath(out_dir, config.OUTPUT_DIR).replace(os.sep, "/")
 
 
-def save_results(out_dir, push=True):
-    """Keeps the results in out_dir permanently (see the module docstring)."""
+def save_results(out_dir, push=True, repo_skip=()):
+    """Keeps the results in out_dir permanently (see the module docstring).
+    repo_skip: names of sub-folders that go to Google Drive only, not to GitHub (too large for git),
+    e.g. ("explanations",) for the per-image LIME files of the whole test set."""
     name = _name(out_dir)
     if IN_COLAB:
         _save_to_drive(out_dir, name)
     else:
         save_to_drive_rclone(out_dir)
-    _copy_to_repo(out_dir, name)
+    _copy_to_repo(out_dir, name, repo_skip)
     if push:
         _push_to_github(name)
 
@@ -143,6 +145,79 @@ def save_to_drive_rclone(out_dir):
     return True
 
 
+# ---------------------------------------------------------------- long runs: backups and resuming
+
+def _rclone_ready():
+    """Own computer: the rclone program if it is installed and has the Drive remote, else None."""
+    exe = _rclone()
+    if not exe:
+        return None
+    remotes = subprocess.run([exe, "listremotes"], capture_output=True, text=True).stdout.split()
+    return exe if f"{config.RCLONE_REMOTE}:" in remotes else None
+
+
+def _mount_drive():
+    from google.colab import drive
+    if not os.path.isdir("/content/drive/MyDrive"):
+        drive.mount("/content/drive")
+
+
+def _copy_new_files(src, dst):
+    """Copies the files of src that are missing in dst or have another size. Returns how many."""
+    n = 0
+    for root, _, files in os.walk(src):
+        for f in files:
+            s = os.path.join(root, f)
+            d = os.path.join(dst, os.path.relpath(s, src))
+            if not os.path.isfile(d) or os.path.getsize(d) != os.path.getsize(s):
+                os.makedirs(os.path.dirname(d), exist_ok=True)
+                shutil.copy2(s, d)
+                n += 1
+    return n
+
+
+def checkpoint_to_drive(out_dir):
+    """Backup during a long run: copies new or changed files of out_dir to
+    MyDrive/thesis_results/<name>/ (nothing is deleted there). If the run is interrupted, it can continue
+    from this copy (restore_from_drive). Colab: mounted Drive; own computer: rclone (skipped without it)."""
+    name = _name(out_dir)
+    try:
+        if IN_COLAB:
+            _mount_drive()
+            _copy_new_files(out_dir, os.path.join(config.DRIVE_DIR, name))
+            return True
+        exe = _rclone_ready()
+        if exe:
+            r = subprocess.run([exe, "copy", out_dir, f"{config.RCLONE_REMOTE}:thesis_results/{name}"],
+                               capture_output=True, text=True)
+            return r.returncode == 0
+    except Exception as e:                          # a failed backup must not stop the run
+        print(f"  (backup to Google Drive failed: {e})")
+    return False
+
+
+def restore_from_drive(out_dir):
+    """Start of a resumable run: copies the files of an earlier, interrupted run back from
+    MyDrive/thesis_results/<name>/ into out_dir (only files that are missing here). Needed in Colab, where
+    outputs/ is lost when the session ends; on an own computer outputs/ usually still has them."""
+    name = _name(out_dir)
+    os.makedirs(out_dir, exist_ok=True)
+    before = sum(len(f) for _, _, f in os.walk(out_dir))
+    if IN_COLAB:
+        _mount_drive()
+        src = os.path.join(config.DRIVE_DIR, name)
+        if os.path.isdir(src):
+            _copy_new_files(src, out_dir)
+    else:
+        exe = _rclone_ready()
+        if exe:
+            subprocess.run([exe, "copy", "--ignore-existing", f"{config.RCLONE_REMOTE}:thesis_results/{name}", out_dir],
+                           capture_output=True, text=True)
+    n = sum(len(f) for _, _, f in os.walk(out_dir)) - before
+    print(f"Google Drive: {n} files of an earlier run restored into outputs/{name}/" if n else
+          f"Google Drive: nothing to restore for outputs/{name}/ (or Drive not set up)")
+
+
 def find_weights(model, seed):
     """Path of outputs/<model>/weights/<model>_seed<seed>.pth. If it is not on this computer, it is copied
     from Google Drive (MyDrive/thesis_results/<model>/weights/): in Colab through the mounted Drive,
@@ -169,14 +244,16 @@ def find_weights(model, seed):
     return local
 
 
-def _copy_to_repo(out_dir, model):
-    """results/<model>/ = outputs/<model>/ without the weights."""
+def _copy_to_repo(out_dir, model, skip=()):
+    """results/<model>/ = outputs/<model>/ without the weights (and without the sub-folders in skip)."""
     dst = os.path.join(config.RESULTS_DIR, model)
     shutil.rmtree(dst, ignore_errors=True)
     for sub in ("figures", "results"):
         if os.path.isdir(os.path.join(out_dir, sub)):
-            shutil.copytree(os.path.join(out_dir, sub), os.path.join(dst, sub))
-    print(f"Copied figures and result files to results/{model}/")
+            shutil.copytree(os.path.join(out_dir, sub), os.path.join(dst, sub),
+                            ignore=shutil.ignore_patterns(*skip) if skip else None)
+    note = f" (without {', '.join(skip)}/ - those are on Google Drive only)" if skip else ""
+    print(f"Copied figures and result files to results/{model}/{note}")
 
 
 def _github_token():

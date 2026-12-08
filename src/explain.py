@@ -16,8 +16,11 @@ One explanation of one image and one class:
   The R^2 of this regression ("fidelity") says how well the linear model imitates the network
   around this image.
 
-Step 1 (this file): explanations of a few chosen test images, as figures and a table.
-Outputs: outputs/lime/<model>/ -> saved to results/lime/<model>/ (GitHub) like every other result."""
+Step 1: explanations of a few chosen test images, as figures and a table (notebook 06).
+  Outputs: outputs/lime/<model>/ -> results/lime/<model>/ (GitHub) and Google Drive.
+Step 2: every test image (notebook 07). Resumable, with backups to Google Drive while it runs.
+  Outputs: outputs/lime_test/<model>/ -> Google Drive (everything) and results/lime_test/<model>/ (GitHub:
+  the tables and summary figures; the per-image figures and data are too large for git)."""
 
 import csv
 import json
@@ -236,8 +239,9 @@ def _top_superpixels(exp, k):
     return [int(i) for i in order if exp["weights"][i] > 0]
 
 
-def plot_explanation(image_hwc, exps, title, s, path):
-    """One row per explained class: image | superpixels | top-k superpixels | importance heatmap."""
+def plot_explanation(image_hwc, exps, title, s, path, show=True):
+    """One row per explained class: image | superpixels | top-k superpixels | importance heatmap.
+    show=False only saves the figure (for many images, so the notebook does not grow huge)."""
     fig, axes = plt.subplots(len(exps), 4, figsize=(20, 5.3 * len(exps)), squeeze=False)
     for row, exp in zip(axes, exps):
         name = config.CLASS_NAMES[exp["target"]]
@@ -261,8 +265,12 @@ def plot_explanation(image_hwc, exps, title, s, path):
             ax.axis("off")
     fig.suptitle(title, fontsize=15, fontweight="bold")
     fig.tight_layout()
-    fig.savefig(path, dpi=100)
-    plt.show()
+    if path.endswith(".jpg"):
+        fig.savefig(path, dpi=100, pil_kwargs={"quality": 85})
+    else:
+        fig.savefig(path, dpi=100)
+    if show:
+        plt.show()
     plt.close(fig)
 
 
@@ -314,7 +322,8 @@ def explain_examples(model, examples, s, out_dir, model_name):
     return rows
 
 
-def _plot_overview(items, model_name, out_dir):
+def _plot_overview(items, model_name, out_dir, name="lime_overview.png",
+                   title="LIME explanations - {model} (green = correct, red = wrong)"):
     """All examples at a glance: image and importance heatmap for the predicted class."""
     cols = 4
     rows = int(np.ceil(len(items) / 2))
@@ -329,10 +338,201 @@ def _plot_overview(items, model_name, out_dir):
         b.imshow(hwc.mean(2), cmap="gray")
         b.imshow(_heatmap(exp), cmap="RdBu_r", vmin=-vmax, vmax=vmax, alpha=0.6)
         b.set_title("LIME: red = supports the prediction", fontsize=10)
-    fig.suptitle(f"LIME explanations - {model_name} (green = correct, red = wrong)", fontsize=15, fontweight="bold")
+    fig.suptitle(title.format(model=model_name), fontsize=15, fontweight="bold")
     fig.tight_layout(rect=(0, 0, 1, 0.97))                    # leave room for the title
-    path = out_path(out_dir, "figures", "lime_overview.png")
+    path = out_path(out_dir, "figures", name)
     fig.savefig(path, dpi=100)
     plt.show()
     plt.close(fig)
     print(f"Saved {rel(path)}")
+
+
+# ---------------------------------------------------------------- step 2: the whole test set
+
+TEST_COLUMNS = ["image", "img_path", "scene", "true", "pred", "correct", "explained", "explained_class", "prob",
+                "fidelity_r2", "intercept", "n_superpixels", "top_superpixels", "top_weights",
+                "sum_positive", "sum_negative", "seconds", "figure", "data"]
+
+
+def test_set_dir(model_name, fresh=False):
+    """outputs/lime_test/<model>/. Kept between runs, so an interrupted run continues where it stopped.
+    fresh=True deletes earlier results on this computer first (Google Drive is replaced at the final save)."""
+    path = os.path.join(config.OUTPUT_DIR, "lime_test", model_name)
+    if fresh:
+        shutil.rmtree(path, ignore_errors=True)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def test_images(model_name):
+    """All test images with the analysed run's prediction, from results/<model>/results/<model>_predictions_test.csv."""
+    with open(_model_results(model_name, "predictions_test.csv")) as f:
+        rows = [dict(img_path=os.path.join(config.ROOT, r["img_path"]), scene=int(r["scene"]),
+                     true=int(r["true"]), pred=int(r["pred"])) for r in csv.DictReader(f)]
+    wrong = sum(r["true"] != r["pred"] for r in rows)
+    print(f"{len(rows)} test images: {len(rows) - wrong} correct, {wrong} wrong "
+          f"-> {len(rows) + wrong} explanations (a wrong image is explained for the predicted and the true class)")
+    return rows
+
+
+def _dash(name):
+    return name.replace(" ", "-")
+
+
+def explain_test_set(model, images, s, out_dir, model_name, checkpoint_every=25):
+    """LIME for every image in `images`: the predicted class, and for a wrong prediction also the true class.
+    Per image (saved at once, so nothing is lost if the run stops):
+      figures/explanations/<true class>/<model>_lime_scene<NNN>_<true>_<correct | wrong-as-<pred>>.jpg
+      results/explanations/<model>_lime_scene<NNN>_<true>.npz   superpixels, all weights, probabilities
+      one row per explained class in results/<model>_lime_test_explanations.csv
+    Images already in the table are skipped (resume). Every `checkpoint_every` images the outputs are
+    copied to Google Drive."""
+    table = out_path(out_dir, "results", "lime_test_explanations.csv")
+    done = set()
+    if os.path.isfile(table):
+        with open(table, newline="") as f:
+            done = {r["img_path"] for r in csv.DictReader(f)}
+    else:
+        with open(table, "w", newline="") as f:
+            csv.writer(f).writerow(TEST_COLUMNS)
+    todo = [(k, e) for k, e in enumerate(images, 1) if os.path.relpath(e["img_path"], config.ROOT).replace(os.sep, "/") not in done]
+    print(f"{len(images) - len(todo)} of {len(images)} images already explained, {len(todo)} to go.")
+    if device.type != "cuda" and todo:
+        print("WARNING: no GPU - this takes about 10 minutes per image. Run it on Colab or the university computer.")
+
+    t_start, changed = time.time(), 0
+    for n, (k, e) in enumerate(todo, 1):
+        t0 = time.time()
+        image = data.load_image(e["img_path"])
+        probs_all = predict_proba(model, image.unsqueeze(0).to(device))[0].cpu().numpy()
+        pred = int(probs_all.argmax())
+        changed += pred != e["pred"]
+        targets = [pred] + ([e["true"]] if e["true"] != pred else [])
+        exps, segments = [], None
+        for t in targets:
+            exps.append(lime_explain(model, image, t, s, segments))
+            segments = exps[-1]["segments"]                     # same superpixels for all explained classes
+        seconds = time.time() - t0
+
+        true, name = config.CLASS_NAMES[e["true"]], config.CLASS_NAMES[pred]
+        correct = pred == e["true"]
+        tag = f"scene{e['scene']:03d}_{_dash(true)}"
+        verdict = "correct" if correct else f"wrong-as-{_dash(name)}"
+        fig_path = out_path(out_dir, "figures", f"explanations/{_dash(true)}/lime_{tag}_{verdict}.jpg")
+        title = (f"Test image {k} ({'correct' if correct else 'WRONG'}) - scene {e['scene']} - true: {true} | "
+                 f"predicted: {name}  [{os.path.basename(e['img_path'])}]")
+        plot_explanation(image.permute(1, 2, 0).numpy(), exps, title, s, fig_path, show=False)
+        npz_path = out_path(out_dir, "results", f"explanations/lime_{tag}.npz")
+        np.savez_compressed(npz_path, segments=segments.astype(np.int16), probs_all=probs_all.astype(np.float32),
+                            classes=np.array(targets), weights=np.stack([x["weights"] for x in exps]).astype(np.float32),
+                            intercepts=np.array([x["intercept"] for x in exps]), probs=np.array([x["prob"] for x in exps]),
+                            fidelity=np.array([x["fidelity"] for x in exps]), true=e["true"], pred=pred, scene=e["scene"])
+
+        rows = []
+        for exp, what in zip(exps, ["predicted", "true"]):
+            w, top = exp["weights"], _top_superpixels(exp, s.top_k)
+            rows.append([k, os.path.relpath(e["img_path"], config.ROOT).replace(os.sep, "/"), e["scene"], true, name,
+                         int(correct), what, config.CLASS_NAMES[exp["target"]], round(exp["prob"], 4),
+                         round(exp["fidelity"], 4), round(exp["intercept"], 4), len(w), " ".join(map(str, top)),
+                         " ".join(f"{w[j]:.4f}" for j in top), round(float(w[w > 0].sum()), 4),
+                         round(float(w[w < 0].sum()), 4), round(seconds, 1), rel(fig_path), rel(npz_path)])
+        with open(table, "a", newline="") as f:              # the table row last: the image counts as done
+            csv.writer(f).writerows(rows)
+
+        left = (time.time() - t_start) / n * (len(todo) - n) / 60
+        print(f"{n:3d}/{len(todo)} | image {k:3d} | scene {e['scene']:3d} | {true:14} -> {name:14} "
+              f"{'ok   ' if correct else 'WRONG'} | p = {exps[0]['prob']:.2f} | fidelity {exps[0]['fidelity']:.2f} "
+              f"| {seconds:4.1f}s | about {left:.0f} min left")
+        if n % checkpoint_every == 0 and env.checkpoint_to_drive(out_dir):
+            print(f"      backup on Google Drive: thesis_results/{env._name(out_dir)}/")
+
+    if changed:
+        print(f"note: {changed} images are now predicted differently than in the training notebook's test run; "
+              "the current prediction was explained.")
+    if todo:
+        env.checkpoint_to_drive(out_dir)
+    print(f"Done: all {len(images)} test images explained ({(time.time() - t_start) / 60:.0f} min in this run).")
+
+
+def _read_test_table(out_dir):
+    with open(out_path(out_dir, "results", "lime_test_explanations.csv"), newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def summarize_test_set(out_dir, model_name, s):
+    """First overview of all explanations: <model>_lime_test_summary.json, a fidelity figure and an
+    overview of every wrong prediction. Only reads the saved files, so it can be re-run at any time."""
+    rows = _read_test_table(out_dir)
+    main = [r for r in rows if r["explained"] == "predicted"]           # one per image: the predicted class
+    fid = np.array([float(r["fidelity_r2"]) for r in main])
+    ok = np.array([r["correct"] == "1" for r in main])
+
+    def stats(x):
+        return {"n": int(len(x)), "mean": round(float(x.mean()), 4), "median": round(float(np.median(x)), 4),
+                "min": round(float(x.min()), 4)} if len(x) else {"n": 0}
+
+    per_class = {c: stats(np.array([float(r["fidelity_r2"]) for r in main if r["true"] == c]))
+                 for c in config.CLASS_NAMES}
+    summary = {"model": model_name, "images": len(main), "correct": int(ok.sum()), "wrong": int((~ok).sum()),
+               "fidelity_r2_predicted_class": {"all": stats(fid), "correct": stats(fid[ok]), "wrong": stats(fid[~ok])},
+               "fidelity_r2_true_class_of_wrong": stats(np.array([float(r["fidelity_r2"]) for r in rows
+                                                                  if r["explained"] == "true"])),
+               "fidelity_r2_per_true_class": per_class,
+               "seconds_per_image_median": round(float(np.median([float(r["seconds"]) for r in main])), 1),
+               "settings": vars(s), "environment": env.info()}
+    with open(out_path(out_dir, "results", "lime_test_summary.json"), "w") as f:
+        json.dump(summary, f, indent=2)
+
+    print(f"{len(main)} images ({int(ok.sum())} correct, {int((~ok).sum())} wrong)")
+    print(f"fidelity R2 of the predicted class: all {fid.mean():.3f} | correct {fid[ok].mean():.3f} | "
+          f"wrong {fid[~ok].mean() if (~ok).any() else float('nan'):.3f}  (mean)")
+    print(f"{'true class':14} | images | mean fidelity")
+    for c, st in per_class.items():
+        if st["n"]:
+            print(f"{c:14} | {st['n']:6d} | {st['mean']:.3f}")
+
+    fig, axes = plt.subplots(1, 2, figsize=(17, 5.5))
+    bins = np.linspace(min(0.0, fid.min()), 1, 26)
+    axes[0].hist([fid[ok], fid[~ok]], bins=bins, stacked=True, color=["#4C72B0", "#DD8452"],
+                 label=[f"correct ({ok.sum()})", f"wrong ({(~ok).sum()})"])
+    axes[0].set(xlabel="fidelity R2 (predicted class)", ylabel="images", title="How well LIME imitates the model")
+    axes[0].legend()
+    names = [c for c in config.CLASS_NAMES if per_class[c]["n"]]
+    axes[1].barh(names[::-1], [per_class[c]["mean"] for c in names][::-1], color="#4C72B0")
+    axes[1].set(xlim=(0, 1), xlabel="mean fidelity R2 (predicted class)", title="Per true class")
+    fig.suptitle(f"LIME on all test images - {model_name}", fontsize=14, fontweight="bold")
+    fig.tight_layout()
+    path = out_path(out_dir, "figures", "lime_test_fidelity.png")
+    fig.savefig(path, dpi=100)
+    plt.show()
+    plt.close(fig)
+    print(f"Saved {rel(path)}")
+
+    wrong = [r for r in main if r["correct"] == "0"]
+    if wrong:
+        items = []
+        for r in wrong:
+            d = np.load(os.path.join(config.ROOT, r["data"]))
+            hwc = data.load_image(os.path.join(config.ROOT, r["img_path"])).permute(1, 2, 0).numpy()
+            exp = dict(weights=d["weights"][0], segments=d["segments"].astype(np.int64))
+            items.append((hwc, exp, f"scene {r['scene']} | true: {r['true']}\npred: {r['pred']} "
+                                    f"(p={float(r['prob']):.2f}, R2={float(r['fidelity_r2']):.2f})", False))
+        _plot_overview(items, model_name, out_dir, name="lime_test_wrong_overview.png",
+                       title="LIME - every wrong test prediction - {model} (red = supports the prediction)")
+    return summary
+
+
+def show_saved(out_dir, wrong_only=True, true_class=None, scene=None, n=4):
+    """Shows saved explanation figures in the notebook, e.g. show_saved(out_dir, true_class="steel")
+    or show_saved(out_dir, scene=119). Nothing is recomputed."""
+    rows = [r for r in _read_test_table(out_dir) if r["explained"] == "predicted"
+            and (not wrong_only or r["correct"] == "0") and (true_class is None or r["true"] == true_class)
+            and (scene is None or int(r["scene"]) == scene)]
+    print(f"{len(rows)} matching images, showing {min(n, len(rows))}")
+    for r in rows[:n]:
+        img = plt.imread(os.path.join(config.ROOT, r["figure"]))
+        fig = plt.figure(figsize=(20, 20 * img.shape[0] / img.shape[1]))
+        plt.imshow(img)
+        plt.axis("off")
+        plt.show()
+        plt.close(fig)
