@@ -1,0 +1,141 @@
+{
+  "model": "convnext_tiny",
+  "images": 375,
+  "correct": 363,
+  "wrong": 12,
+  "fidelity_r2_predicted_class": {
+    "all": {
+      "n": 375,
+      "mean": 0.9214,
+      "median": 0.9956,
+      "min": 0.3257
+    },
+    "correct": {
+      "n": 363,
+      "mean": 0.9287,
+      "median": 0.9958,
+      "min": 0.4936
+    },
+    "wrong": {
+      "n": 12,
+      "mean": 0.7014,
+      "median": 0.7228,
+      "min": 0.3257
+    }
+  },
+  "fidelity_r2_true_class_of_wrong": {
+    "n": 12,
+    "mean": 0.5699,
+    "median": 0.5546,
+    "min": 0.3511
+  },
+  "fidelity_r2_per_true_class": {
+    "white plastic": {
+      "n": 25,
+      "mean": 0.9684,
+      "median": 0.998,
+      "min": 0.7655
+    },
+    "aluminium": {
+      "n": 25,
+      "mean": 0.8973,
+      "median": 0.9685,
+      "min": 0.4836
+    },
+    "brass": {
+      "n": 25,
+      "mean": 0.9483,
+      "median": 0.9996,
+      "min": 0.7125
+    },
+    "steel": {
+      "n": 25,
+      "mean": 0.7832,
+      "median": 0.7507,
+      "min": 0.55
+    },
+    "orange acryl": {
+      "n": 25,
+      "mean": 0.958,
+      "median": 0.9986,
+      "min": 0.7392
+    },
+    "yellow acryl": {
+      "n": 25,
+      "mean": 0.9787,
+      "median": 0.9997,
+      "min": 0.7506
+    },
+    "blue acryl": {
+      "n": 25,
+      "mean": 0.9383,
+      "median": 0.9898,
+      "min": 0.6904
+    },
+    "red acryl": {
+      "n": 25,
+      "mean": 0.951,
+      "median": 0.9901,
+      "min": 0.7371
+    },
+    "red plastic": {
+      "n": 25,
+      "mean": 0.865,
+      "median": 0.9065,
+      "min": 0.5698
+    },
+    "blue plastic": {
+      "n": 25,
+      "mean": 0.9653,
+      "median": 0.9977,
+      "min": 0.6562
+    },
+    "yellow plastic": {
+      "n": 25,
+      "mean": 0.9725,
+      "median": 0.9999,
+      "min": 0.6973
+    },
+    "gray plastic": {
+      "n": 25,
+      "mean": 0.9386,
+      "median": 0.9959,
+      "min": 0.6257
+    },
+    "black plastic": {
+      "n": 25,
+      "mean": 0.7419,
+      "median": 0.7777,
+      "min": 0.3257
+    },
+    "light wood": {
+      "n": 25,
+      "mean": 0.9746,
+      "median": 0.9997,
+      "min": 0.7883
+    },
+    "dark wood": {
+      "n": 25,
+      "mean": 0.94,
+      "median": 0.999,
+      "min": 0.5484
+    }
+  },
+  "seconds_per_image_median": 9.0,
+  "settings": {
+    "n_segments": 250,
+    "compactness": 10.0,
+    "n_samples": 1000,
+    "batch_size": 50,
+    "kernel_width": 0.25,
+    "ridge_alpha": 1.0,
+    "top_k": 5,
+    "seed": 0
+  },
+  "environment": {
+    "machine": "colab",
+    "gpu": "Tesla T4",
+    "code_commit": "c7a8aca",
+    "date": "2026-12-09 10:20"
+  }
+}
