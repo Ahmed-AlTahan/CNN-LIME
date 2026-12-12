@@ -20,7 +20,9 @@ Step 1: explanations of a few chosen test images, as figures and a table (notebo
   Outputs: outputs/lime/<model>/ -> results/lime/<model>/ (GitHub) and Google Drive.
 Step 2: every test image (notebook 07). Resumable, with backups to Google Drive while it runs.
   Outputs: outputs/lime_test/<model>/ -> Google Drive (everything) and results/lime_test/<model>/ (GitHub:
-  the tables and summary figures; the per-image figures and data are too large for git)."""
+  the tables and summary figures; the per-image figures and data are too large for git).
+Step 3: how many copies are enough (notebook 08): a few random test images explained with 100 ... 5000 copies.
+  Outputs: outputs/lime_stability/<model>/ -> results/lime_stability/<model>/ (GitHub) and Google Drive."""
 
 import csv
 import json
@@ -150,23 +152,31 @@ def lime_explain(model, image, target, s, segments=None):
     Returns dict(target, prob, weights (one per superpixel), intercept, fidelity, segments)."""
     if segments is None:
         segments = superpixels(image.permute(1, 2, 0).numpy(), s)
-    n = int(segments.max()) + 1
-    masks = random_masks(n, s)
+    masks = random_masks(int(segments.max()) + 1, s)
+    probs = copies_probs(model, image, segments, masks, target, s)
+    return dict(fit_linear(masks, probs, s), target=int(target), prob=float(probs[0]), segments=segments)
 
+
+@torch.no_grad()
+def copies_probs(model, image, segments, masks, target, s):
+    """LIME step 3: the model's probability of class `target` for every copy (one per row of masks)."""
     probs = []
-    for i in range(0, s.n_samples, s.batch_size):
+    for i in range(0, len(masks), s.batch_size):
         copies = make_copies(image, segments, masks[i:i + s.batch_size])
         probs.append(predict_proba(model, copies)[:, target].cpu())
-    probs = torch.cat(probs).numpy()
+    return torch.cat(probs).numpy()
 
+
+def fit_linear(masks, probs, s):
+    """Steps 4-5: kernel weights of the copies and the weighted Ridge regression.
+    Returns dict(weights (one per superpixel), intercept, fidelity)."""
     on = masks.sum(1)
-    distance = 1 - on / (np.sqrt(on) * np.sqrt(n) + 1e-12)          # cosine distance to the all-on vector
+    distance = 1 - on / (np.sqrt(on) * np.sqrt(masks.shape[1]) + 1e-12)   # cosine distance to the all-on vector
     kernel = np.sqrt(np.exp(-distance ** 2 / s.kernel_width ** 2))
     # exact solution; "svd" also avoids a bug of old scikit-learn versions with new scipy versions
     linear = Ridge(alpha=s.ridge_alpha, solver="svd").fit(masks, probs, sample_weight=kernel)
-    return dict(target=int(target), prob=float(probs[0]), weights=linear.coef_,
-                intercept=float(linear.intercept_), fidelity=float(linear.score(masks, probs, sample_weight=kernel)),
-                segments=segments)
+    return dict(weights=linear.coef_, intercept=float(linear.intercept_),
+                fidelity=float(linear.score(masks, probs, sample_weight=kernel)))
 
 
 # ---------------------------------------------------------------- step by step on one image (for presenting)
@@ -532,6 +542,205 @@ def show_saved(out_dir, wrong_only=True, true_class=None, scene=None, n=4):
     for r in rows[:n]:
         img = plt.imread(os.path.join(config.ROOT, r["figure"]))
         fig = plt.figure(figsize=(20, 20 * img.shape[0] / img.shape[1]))
+        plt.imshow(img)
+        plt.axis("off")
+        plt.show()
+        plt.close(fig)
+
+
+# ---------------------------------------------------------------- step 3: how many copies are enough?
+
+STABILITY_COLUMNS = ["image", "img_path", "scene", "true", "pred", "correct", "explained_class", "prob",
+                     "n_superpixels", "n_copies", "top1", "top5", "top1_same", "top5_overlap", "spearman",
+                     "fidelity_r2", "top1_weight"]
+
+
+def stability_dir(model_name):
+    """outputs/lime_stability/<model>/, emptied first: a new run replaces the earlier results."""
+    path = os.path.join(config.OUTPUT_DIR, "lime_stability", model_name)
+    for sub in ("figures", "results"):
+        shutil.rmtree(os.path.join(path, sub), ignore_errors=True)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def random_test_images(model_name, n=10, seed=0):
+    """n test images drawn at random (random.Random(seed), so the same images every time)."""
+    with open(_model_results(model_name, "predictions_test.csv")) as f:
+        rows = [dict(img_path=os.path.join(config.ROOT, r["img_path"]), scene=int(r["scene"]),
+                     true=int(r["true"]), pred=int(r["pred"])) for r in csv.DictReader(f)]
+    picked = sorted(random.Random(seed).sample(range(len(rows)), n))
+    images = [dict(rows[k], image=k + 1) for k in picked]
+    print(f"{n} random test images (of {len(rows)}, seed {seed}):")
+    print(f"{'image':>5} | scene | {'true':14} | {'predicted':14} | file")
+    for e in images:
+        print(f"{e['image']:5d} | {e['scene']:5d} | {config.CLASS_NAMES[e['true']]:14} | "
+              f"{config.CLASS_NAMES[e['pred']]:14} | {os.path.basename(e['img_path'])}")
+    return images
+
+
+def _spearman(a, b):
+    """Rank correlation of two weight vectors (1 = the same order of all superpixels)."""
+    ra, rb = np.argsort(np.argsort(a)), np.argsort(np.argsort(b))
+    return float(np.corrcoef(ra, rb)[0, 1])
+
+
+def copies_stability(model, images, s, sizes, out_dir, model_name):
+    """For every image: LIME for the predicted class with each number of copies in `sizes`.
+    The random masks keep the seed s.seed, so the copies are nested: the first 100 copies of the 5000-copy run
+    are exactly the 100-copy run. The model is therefore run once on max(sizes) copies, and the linear model is
+    fitted on the first n copies for every n. Each explanation is compared with the one from the most copies
+    (the reference): same top-1 superpixel?, overlap of the top-5, rank correlation of all weights.
+    Saves results/<model>_lime_stability.csv, one .npz per image (probabilities of all copies, superpixels,
+    weights for every n) and one figure per image."""
+    sizes = sorted(sizes)
+    big = config.replace(s, n_samples=sizes[-1])
+    if device.type != "cuda":
+        print(f"WARNING: no GPU - {sizes[-1]} copies take a long time per image. Run it on Colab or the university computer.")
+    rows, t_start = [], time.time()
+    for i, e in enumerate(images, 1):
+        t0 = time.time()
+        image = data.load_image(e["img_path"])
+        probs_all = predict_proba(model, image.unsqueeze(0).to(device))[0].cpu().numpy()
+        pred = int(probs_all.argmax())
+        segments = superpixels(image.permute(1, 2, 0).numpy(), s)
+        n_sp = int(segments.max()) + 1
+        masks = random_masks(n_sp, big)
+        probs = copies_probs(model, image, segments, masks, pred, s)
+        fits = [fit_linear(masks[:n], probs[:n], s) for n in sizes]
+        ref = fits[-1]["weights"]
+        ref_top5 = set(np.argsort(ref)[::-1][:s.top_k].tolist())
+
+        true, name = config.CLASS_NAMES[e["true"]], config.CLASS_NAMES[pred]
+        for n, fit in zip(sizes, fits):
+            w = fit["weights"]
+            order = np.argsort(w)[::-1]
+            rows.append([e["image"], os.path.relpath(e["img_path"], config.ROOT).replace(os.sep, "/"), e["scene"],
+                         true, name, int(pred == e["true"]), name, round(float(probs[0]), 4), n_sp, n,
+                         int(order[0]), " ".join(map(str, order[:s.top_k].tolist())), int(order[0] == np.argmax(ref)),
+                         round(len(ref_top5 & set(order[:s.top_k].tolist())) / s.top_k, 2), round(_spearman(w, ref), 4),
+                         round(fit["fidelity"], 4), round(float(w[order[0]]), 4)])
+        tag = f"image{e['image']:03d}_scene{e['scene']:03d}_{_dash(true)}"
+        np.savez_compressed(out_path(out_dir, "results", f"stability/lime_stability_{tag}.npz"),
+                            segments=segments.astype(np.int16), probs=probs.astype(np.float32), sizes=np.array(sizes),
+                            weights=np.stack([f["weights"] for f in fits]).astype(np.float32),
+                            fidelity=np.array([f["fidelity"] for f in fits]), target=pred, true=e["true"],
+                            scene=e["scene"], seed=s.seed)
+        _plot_stability_image(image.permute(1, 2, 0).numpy(), segments, fits, sizes, s,
+                              f"Test image {e['image']} - scene {e['scene']} - true: {true} | predicted: {name} "
+                              f"(p = {probs[0]:.2f}) - LIME for '{name}' with more and more copies",
+                              out_path(out_dir, "figures", f"stability/lime_stability_{tag}.png"))
+        same = [r[12] for r in rows[-len(sizes):]]
+        print(f"{i:2d}/{len(images)} | image {e['image']:3d} | scene {e['scene']:3d} | {true:14} -> {name:14} | "
+              f"{n_sp} superpixels | top-1 same as with {sizes[-1]}: "
+              + " ".join(f"{n}:{'yes' if x else 'no'}" for n, x in zip(sizes, same))
+              + f" | {time.time() - t0:.0f}s")
+
+    with open(out_path(out_dir, "results", "lime_stability.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(STABILITY_COLUMNS)
+        w.writerows(rows)
+    print(f"Done in {(time.time() - t_start) / 60:.1f} min. Saved {rel(out_path(out_dir, 'results', 'lime_stability.csv'))}")
+    return rows
+
+
+def _plot_stability_image(image_hwc, segments, fits, sizes, s, title, path):
+    """One image: the input, then the importance heatmap for every number of copies (top-5 outlined)."""
+    fig, axes = plt.subplots(1, len(sizes) + 1, figsize=(3.6 * (len(sizes) + 1), 4.4))
+    axes[0].imshow(image_hwc)
+    axes[0].set_title("input")
+    grey = image_hwc.mean(2)
+    for ax, n, fit in zip(axes[1:], sizes, fits):
+        w = fit["weights"]
+        vmax = np.abs(w).max() or 1.0
+        top = np.argsort(w)[::-1][:s.top_k]
+        ax.imshow(grey, cmap="gray")
+        ax.imshow(w[segments], cmap="RdBu_r", vmin=-vmax, vmax=vmax, alpha=0.6)
+        ax.contour(np.isin(segments, top), levels=[0.5], colors="lime", linewidths=1)
+        ax.contour(segments == top[0], levels=[0.5], colors="yellow", linewidths=1.5)
+        ax.set_title(f"{n} copies\ntop-1 = #{top[0]}, R2 = {fit['fidelity']:.2f}", fontsize=10)
+    for ax in axes:
+        ax.axis("off")
+    fig.suptitle(title + "\n(red = supports, blue = against, yellow = top-1, green = top-5)", fontsize=11, fontweight="bold")
+    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.savefig(path, dpi=80)
+    plt.close(fig)
+
+
+def summarize_stability(out_dir, model_name, s):
+    """Per number of copies, over all images: how often the top-1 superpixel is the same as with the most copies,
+    the top-5 overlap, the rank correlation of all weights and the fidelity. Saves
+    <model>_lime_stability_summary.json and <model>_lime_stability.png. Only reads the saved table."""
+    with open(out_path(out_dir, "results", "lime_stability.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    sizes = sorted({int(r["n_copies"]) for r in rows})
+    images = sorted({int(r["image"]) for r in rows})
+
+    def col(name, n):
+        return np.array([float(r[name]) for r in rows if int(r["n_copies"]) == n])
+
+    per_size = {n: {"top1_same_pct": round(100 * col("top1_same", n).mean(), 1),
+                    "top5_overlap_mean": round(col("top5_overlap", n).mean(), 3),
+                    "spearman_mean": round(col("spearman", n).mean(), 4),
+                    "fidelity_mean": round(col("fidelity_r2", n).mean(), 4)} for n in sizes}
+    # per image: from how many copies on the top-1 does not change any more
+    stable_from = {}
+    for k in images:
+        same = [int(r["top1_same"]) for r in sorted((r for r in rows if int(r["image"]) == k),
+                                                     key=lambda r: int(r["n_copies"]))]
+        j = len(same)
+        while j > 0 and same[j - 1]:
+            j -= 1
+        stable_from[k] = sizes[j] if j < len(sizes) else sizes[-1]
+
+    summary = {"model": model_name, "images": images, "sizes": sizes, "reference": sizes[-1], "per_size": per_size,
+               "top1_stable_from_copies": stable_from, "settings": vars(s), "environment": env.info()}
+    with open(out_path(out_dir, "results", "lime_stability_summary.json"), "w") as f:
+        json.dump(summary, f, indent=2)
+
+    print(f"Compared with the explanation from {sizes[-1]} copies ({len(images)} images):")
+    print(f"{'copies':>6} | top-1 same | top-5 overlap | rank corr. | fidelity R2")
+    for n in sizes:
+        p = per_size[n]
+        print(f"{n:6d} | {p['top1_same_pct']:9.0f}% | {p['top5_overlap_mean']:13.2f} | {p['spearman_mean']:10.3f} | "
+              f"{p['fidelity_mean']:.3f}")
+    print("top-1 superpixel does not change any more from ... copies on (per image): "
+          + ", ".join(f"image {k}: {v}" for k, v in stable_from.items()))
+
+    fig, axes = plt.subplots(1, 4, figsize=(20, 4.6))
+    for ax, (key, label) in zip(axes, [("top1_same", "top-1 same as reference (share)"),
+                                       ("top5_overlap", "top-5 overlap with reference"),
+                                       ("spearman", "rank correlation of all weights"),
+                                       ("fidelity_r2", "fidelity R2")]):
+        for k in images:
+            pts = sorted((int(r["n_copies"]), float(r[key])) for r in rows if int(r["image"]) == k)
+            ax.plot(*zip(*pts), color="#9aa7b8", lw=0.8, alpha=0.8)
+        ax.plot(sizes, [col(key, n).mean() for n in sizes], "o-", color="#C44E52", lw=2.5, label="mean of the images")
+        ax.set_xscale("log")
+        ax.minorticks_off()
+        ax.set_xticks(sizes)
+        ax.set_xticklabels(sizes, rotation=45)
+        ax.set(xlabel="number of copies", title=label)
+        ax.grid(alpha=0.3)
+    axes[0].legend(loc="lower right")
+    fig.suptitle(f"How many copies does LIME need? - {model_name} (reference = {sizes[-1]} copies; grey = single images)",
+                 fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    path = out_path(out_dir, "figures", "lime_stability.png")
+    fig.savefig(path, dpi=100)
+    plt.show()
+    plt.close(fig)
+    print(f"Saved {rel(path)}")
+    return summary
+
+
+def show_stability(out_dir, n=10):
+    """Shows the saved per-image figures (heatmap for every number of copies). Nothing is recomputed."""
+    folder = os.path.join(out_dir, "figures", "stability")
+    files = sorted(os.listdir(folder))[:n]
+    for name in files:
+        img = plt.imread(os.path.join(folder, name))
+        fig = plt.figure(figsize=(22, 22 * img.shape[0] / img.shape[1]))
         plt.imshow(img)
         plt.axis("off")
         plt.show()

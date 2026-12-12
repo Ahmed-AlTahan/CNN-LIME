@@ -12,6 +12,7 @@ Five CNNs are compared on the same data and the same scene-wise split.
 | 5 | ConvNeXt-Tiny, pretrained on ImageNet | [05_convnext_tiny.ipynb](notebooks/05_convnext_tiny.ipynb) | [results/convnext_tiny](results/convnext_tiny) |
 | - | LIME explanations of a trained model (step 1: a few test images) | [06_lime.ipynb](notebooks/06_lime.ipynb) | [results/lime](results/lime) |
 | - | LIME explanations of every test image (step 2) | [07_lime_test_set.ipynb](notebooks/07_lime_test_set.ipynb) | [results/lime_test](results/lime_test) |
+| - | LIME: how many copies are enough? (step 3) | [08_lime_copies.ipynb](notebooks/08_lime_copies.ipynb) | [results/lime_stability](results/lime_stability) |
 
 A results folder appears once its notebook has been run and saved.
 
@@ -26,9 +27,9 @@ src/
   report.py     test summary over seeds, per-class / per-scene analysis, all figures
   explain.py    LIME (own implementation, SLIC superpixels from scikit-image), example choice, LIME figures
   env.py        Colab or own computer, dataset download, saving results to GitHub / Google Drive
-notebooks/      one notebook per model (01-05) and for LIME (06-07); they only call the code in src/
+notebooks/      one notebook per model (01-05) and for LIME (06-08); they only call the code in src/
 results/        figures and result files of every model (no weights), written by the notebooks;
-                LIME results in results/lime/<model>/ and results/lime_test/<model>/
+                LIME results in results/lime/<model>/, results/lime_test/<model>/ and results/lime_stability/<model>/
 requirements.txt
 ```
 
@@ -131,6 +132,13 @@ a backup goes to Google Drive. Outputs in `outputs/lime_test/<model>/`:
 
 Google Drive (`thesis_results/lime_test/<model>/`) gets everything; GitHub (`results/lime_test/<model>/`) gets
 everything except the two `explanations/` folders (about 150 MB, too large for git).
+
+**Step 3**: `notebooks/08_lime_copies.ipynb` tests how many copies LIME needs. 10 random test images are explained
+with 100, 200, 500, 1000, 2000 and 5000 copies (same random seed, so the smaller sets are the first copies of the
+larger ones), and each explanation is compared with the 5000-copy one: same top-1 superpixel, top-5 overlap, rank
+correlation of all weights, fidelity. About 8 minutes on a Colab T4. Outputs in `outputs/lime_stability/<model>/`
+(GitHub and Google Drive): `<model>_lime_stability.csv`, `_lime_stability_summary.json`, `figures/<model>_lime_stability.png`,
+one figure and one `.npz` per image (probabilities of all 5000 copies, weights for every number of copies).
 
 The notebooks use the analysed run of the model (best validation accuracy, from its `summary.json`). Its weights
 are taken from `outputs/<model>/weights/`, or else from Google Drive (`thesis_results/<model>/weights/`).
