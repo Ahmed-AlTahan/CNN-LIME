@@ -1,0 +1,61 @@
+image,img_path,scene,true,pred,correct,explained_class,prob,n_superpixels,n_copies,top1,top5,top1_same,top5_overlap,spearman,fidelity_r2,top1_weight
+21,data/15workpieces_same_position/all_images/2024-04-15-095144.jpg,14,yellow acryl,yellow acryl,1,yellow acryl,0.9144,157,100,87,87 56 32 106 142,1,0.2,0.0535,0.9954,0.5202
+21,data/15workpieces_same_position/all_images/2024-04-15-095144.jpg,14,yellow acryl,yellow acryl,1,yellow acryl,0.9144,157,200,87,87 18 32 29 82,1,0.2,0.1554,0.9968,0.7902
+21,data/15workpieces_same_position/all_images/2024-04-15-095144.jpg,14,yellow acryl,yellow acryl,1,yellow acryl,0.9144,157,500,87,87 128 152 6 137,1,0.4,0.2751,0.9996,0.8844
+21,data/15workpieces_same_position/all_images/2024-04-15-095144.jpg,14,yellow acryl,yellow acryl,1,yellow acryl,0.9144,157,1000,87,87 128 79 30 69,1,0.8,0.5567,0.9999,0.896
+21,data/15workpieces_same_position/all_images/2024-04-15-095144.jpg,14,yellow acryl,yellow acryl,1,yellow acryl,0.9144,157,2000,87,87 128 69 30 114,1,1.0,0.8058,0.9999,0.9008
+21,data/15workpieces_same_position/all_images/2024-04-15-095144.jpg,14,yellow acryl,yellow acryl,1,yellow acryl,0.9144,157,5000,87,87 69 128 114 30,1,1.0,1.0,0.9999,0.9033
+133,data/15workpieces_same_position/all_images/2024-04-22-100118.jpg,57,black plastic,black plastic,1,black plastic,0.9089,124,100,36,36 18 97 54 20,1,0.4,0.3235,0.987,0.376
+133,data/15workpieces_same_position/all_images/2024-04-22-100118.jpg,57,black plastic,black plastic,1,black plastic,0.9089,124,200,36,36 20 54 2 24,1,0.8,0.4514,0.928,0.5085
+133,data/15workpieces_same_position/all_images/2024-04-22-100118.jpg,57,black plastic,black plastic,1,black plastic,0.9089,124,500,36,36 20 2 103 67,1,0.6,0.4803,0.8387,0.5353
+133,data/15workpieces_same_position/all_images/2024-04-22-100118.jpg,57,black plastic,black plastic,1,black plastic,0.9089,124,1000,36,36 20 2 31 103,1,0.6,0.6037,0.8129,0.5487
+133,data/15workpieces_same_position/all_images/2024-04-22-100118.jpg,57,black plastic,black plastic,1,black plastic,0.9089,124,2000,36,36 20 2 24 31,1,0.8,0.8116,0.8075,0.5544
+133,data/15workpieces_same_position/all_images/2024-04-22-100118.jpg,57,black plastic,black plastic,1,black plastic,0.9089,124,5000,36,36 20 2 5 24,1,1.0,1.0,0.8009,0.5568
+156,data/15workpieces_same_position/all_images/2024-04-22-103511.jpg,60,yellow acryl,yellow acryl,1,yellow acryl,0.9118,143,100,51,51 43 142 83 112,1,0.2,0.0517,0.9949,0.5523
+156,data/15workpieces_same_position/all_images/2024-04-22-103511.jpg,60,yellow acryl,yellow acryl,1,yellow acryl,0.9118,143,200,51,51 142 105 107 19,1,0.2,0.0689,0.9967,0.8021
+156,data/15workpieces_same_position/all_images/2024-04-22-103511.jpg,60,yellow acryl,yellow acryl,1,yellow acryl,0.9118,143,500,51,51 104 108 105 21,1,0.6,0.3192,0.999,0.8704
+156,data/15workpieces_same_position/all_images/2024-04-22-103511.jpg,60,yellow acryl,yellow acryl,1,yellow acryl,0.9118,143,1000,51,51 104 108 13 66,1,0.8,0.5458,0.9992,0.8822
+156,data/15workpieces_same_position/all_images/2024-04-22-103511.jpg,60,yellow acryl,yellow acryl,1,yellow acryl,0.9118,143,2000,51,51 104 108 66 61,1,1.0,0.6725,0.9993,0.887
+156,data/15workpieces_same_position/all_images/2024-04-22-103511.jpg,60,yellow acryl,yellow acryl,1,yellow acryl,0.9118,143,5000,51,51 104 108 61 66,1,1.0,1.0,0.9993,0.8897
+184,data/15workpieces_same_position/all_images/2024-04-25-123329.jpg,89,steel,steel,1,steel,0.9096,133,100,66,66 115 89 125 53,1,0.2,0.1322,0.9949,0.505
+184,data/15workpieces_same_position/all_images/2024-04-25-123329.jpg,89,steel,steel,1,steel,0.9096,133,200,66,66 115 108 77 3,1,0.2,0.1318,0.9915,0.7805
+184,data/15workpieces_same_position/all_images/2024-04-25-123329.jpg,89,steel,steel,1,steel,0.9096,133,500,66,66 2 113 46 112,1,0.2,0.3322,0.9795,0.8354
+184,data/15workpieces_same_position/all_images/2024-04-25-123329.jpg,89,steel,steel,1,steel,0.9096,133,1000,66,66 111 2 113 46,1,0.4,0.466,0.9839,0.8506
+184,data/15workpieces_same_position/all_images/2024-04-25-123329.jpg,89,steel,steel,1,steel,0.9096,133,2000,66,66 111 113 70 2,1,0.4,0.6224,0.9814,0.8542
+184,data/15workpieces_same_position/all_images/2024-04-25-123329.jpg,89,steel,steel,1,steel,0.9096,133,5000,66,66 111 28 98 0,1,1.0,1.0,0.9814,0.8584
+198,data/15workpieces_same_position/all_images/2024-04-25-123742.jpg,90,brass,brass,1,brass,0.898,139,100,29,29 39 24 0 46,1,0.4,0.2983,0.995,0.5126
+198,data/15workpieces_same_position/all_images/2024-04-25-123742.jpg,90,brass,brass,1,brass,0.898,139,200,29,29 42 129 24 86,1,0.4,0.2455,0.9963,0.7622
+198,data/15workpieces_same_position/all_images/2024-04-25-123742.jpg,90,brass,brass,1,brass,0.898,139,500,29,29 42 47 48 95,1,0.8,0.5238,0.9979,0.827
+198,data/15workpieces_same_position/all_images/2024-04-25-123742.jpg,90,brass,brass,1,brass,0.898,139,1000,29,29 42 47 48 95,1,0.8,0.576,0.9981,0.8382
+198,data/15workpieces_same_position/all_images/2024-04-25-123742.jpg,90,brass,brass,1,brass,0.898,139,2000,29,29 42 47 48 67,1,0.8,0.8074,0.9979,0.8414
+198,data/15workpieces_same_position/all_images/2024-04-25-123742.jpg,90,brass,brass,1,brass,0.898,139,5000,29,29 42 47 48 46,1,1.0,1.0,0.9977,0.8439
+208,data/15workpieces_same_position/all_images/2024-04-25-123952.jpg,90,black plastic,black plastic,1,black plastic,0.2731,138,100,18,18 26 127 92 71,0,0.0,0.2714,0.9792,0.0753
+208,data/15workpieces_same_position/all_images/2024-04-25-123952.jpg,90,black plastic,black plastic,1,black plastic,0.2731,138,200,73,73 54 31 91 89,0,0.4,0.3689,0.8752,0.1007
+208,data/15workpieces_same_position/all_images/2024-04-25-123952.jpg,90,black plastic,black plastic,1,black plastic,0.2731,138,500,54,54 73 134 112 6,1,0.4,0.4574,0.6673,0.1184
+208,data/15workpieces_same_position/all_images/2024-04-25-123952.jpg,90,black plastic,black plastic,1,black plastic,0.2731,138,1000,54,54 73 52 60 48,1,1.0,0.6587,0.5831,0.1221
+208,data/15workpieces_same_position/all_images/2024-04-25-123952.jpg,90,black plastic,black plastic,1,black plastic,0.2731,138,2000,54,54 73 60 52 41,1,0.8,0.7785,0.5395,0.1348
+208,data/15workpieces_same_position/all_images/2024-04-25-123952.jpg,90,black plastic,black plastic,1,black plastic,0.2731,138,5000,54,54 73 60 52 48,1,1.0,1.0,0.5166,0.1267
+216,data/15workpieces_same_position/all_images/2024-04-25-130645.jpg,94,yellow acryl,yellow acryl,1,yellow acryl,0.9064,123,100,83,83 13 95 80 64,1,0.2,-0.0286,0.995,0.5679
+216,data/15workpieces_same_position/all_images/2024-04-25-130645.jpg,94,yellow acryl,yellow acryl,1,yellow acryl,0.9064,123,200,83,83 34 90 97 95,1,0.4,0.0887,0.997,0.8172
+216,data/15workpieces_same_position/all_images/2024-04-25-130645.jpg,94,yellow acryl,yellow acryl,1,yellow acryl,0.9064,123,500,83,83 34 84 90 109,1,0.6,0.4973,0.9995,0.8789
+216,data/15workpieces_same_position/all_images/2024-04-25-130645.jpg,94,yellow acryl,yellow acryl,1,yellow acryl,0.9064,123,1000,83,83 73 84 34 95,1,0.8,0.6971,0.9997,0.8893
+216,data/15workpieces_same_position/all_images/2024-04-25-130645.jpg,94,yellow acryl,yellow acryl,1,yellow acryl,0.9064,123,2000,83,83 84 73 34 106,1,1.0,0.8689,0.9998,0.8942
+216,data/15workpieces_same_position/all_images/2024-04-25-130645.jpg,94,yellow acryl,yellow acryl,1,yellow acryl,0.9064,123,5000,83,83 84 73 34 106,1,1.0,1.0,0.9998,0.8969
+245,data/15workpieces_same_position/all_images/2024-04-29-102043.jpg,117,orange acryl,orange acryl,1,orange acryl,0.9056,150,100,56,56 66 83 50 34,1,0.4,0.0354,0.9941,0.4219
+245,data/15workpieces_same_position/all_images/2024-04-29-102043.jpg,117,orange acryl,orange acryl,1,orange acryl,0.9056,150,200,56,56 54 50 64 93,1,0.6,-0.0189,0.9793,0.6988
+245,data/15workpieces_same_position/all_images/2024-04-29-102043.jpg,117,orange acryl,orange acryl,1,orange acryl,0.9056,150,500,56,56 64 50 49 66,1,0.8,0.302,0.9233,0.7491
+245,data/15workpieces_same_position/all_images/2024-04-29-102043.jpg,117,orange acryl,orange acryl,1,orange acryl,0.9056,150,1000,56,56 64 50 49 40,1,0.8,0.3631,0.9005,0.7495
+245,data/15workpieces_same_position/all_images/2024-04-29-102043.jpg,117,orange acryl,orange acryl,1,orange acryl,0.9056,150,2000,56,56 64 50 49 58,1,1.0,0.5427,0.8984,0.7565
+245,data/15workpieces_same_position/all_images/2024-04-29-102043.jpg,117,orange acryl,orange acryl,1,orange acryl,0.9056,150,5000,56,56 64 50 49 58,1,1.0,1.0,0.8861,0.7544
+249,data/15workpieces_same_position/all_images/2024-04-29-102137.jpg,117,red plastic,red plastic,1,red plastic,0.9291,151,100,60,60 100 56 83 15,1,0.4,-0.0293,0.994,0.4179
+249,data/15workpieces_same_position/all_images/2024-04-29-102137.jpg,117,red plastic,red plastic,1,red plastic,0.9291,151,200,60,60 64 103 77 17,1,0.4,0.1552,0.9896,0.6802
+249,data/15workpieces_same_position/all_images/2024-04-29-102137.jpg,117,red plastic,red plastic,1,red plastic,0.9291,151,500,60,60 64 73 52 56,1,0.8,0.4601,0.9776,0.7482
+249,data/15workpieces_same_position/all_images/2024-04-29-102137.jpg,117,red plastic,red plastic,1,red plastic,0.9291,151,1000,60,60 64 73 56 52,1,0.8,0.639,0.9722,0.7493
+249,data/15workpieces_same_position/all_images/2024-04-29-102137.jpg,117,red plastic,red plastic,1,red plastic,0.9291,151,2000,60,60 64 73 56 41,1,1.0,0.775,0.9677,0.7508
+249,data/15workpieces_same_position/all_images/2024-04-29-102137.jpg,117,red plastic,red plastic,1,red plastic,0.9291,151,5000,60,60 64 73 56 41,1,1.0,1.0,0.9658,0.7508
+262,data/15workpieces_same_position/all_images/2024-04-29-102929.jpg,119,blue acryl,blue acryl,1,blue acryl,0.9225,141,100,110,110 75 3 51 40,1,0.2,0.0128,0.9951,0.5517
+262,data/15workpieces_same_position/all_images/2024-04-29-102929.jpg,119,blue acryl,blue acryl,1,blue acryl,0.9225,141,200,110,110 136 36 84 75,1,0.2,0.1436,0.9968,0.8
+262,data/15workpieces_same_position/all_images/2024-04-29-102929.jpg,119,blue acryl,blue acryl,1,blue acryl,0.9225,141,500,110,110 89 73 136 38,1,0.4,0.3673,0.999,0.8609
+262,data/15workpieces_same_position/all_images/2024-04-29-102929.jpg,119,blue acryl,blue acryl,1,blue acryl,0.9225,141,1000,110,110 89 38 132 34,1,0.6,0.575,0.9992,0.8723
+262,data/15workpieces_same_position/all_images/2024-04-29-102929.jpg,119,blue acryl,blue acryl,1,blue acryl,0.9225,141,2000,110,110 89 34 104 79,1,0.8,0.7209,0.9992,0.8761
+262,data/15workpieces_same_position/all_images/2024-04-29-102929.jpg,119,blue acryl,blue acryl,1,blue acryl,0.9225,141,5000,110,110 89 34 82 79,1,1.0,1.0,0.9992,0.8785

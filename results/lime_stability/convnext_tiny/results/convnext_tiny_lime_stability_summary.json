@@ -1,0 +1,90 @@
+{
+  "model": "convnext_tiny",
+  "images": [
+    21,
+    133,
+    156,
+    184,
+    198,
+    208,
+    216,
+    245,
+    249,
+    262
+  ],
+  "sizes": [
+    100,
+    200,
+    500,
+    1000,
+    2000,
+    5000
+  ],
+  "reference": 5000,
+  "per_size": {
+    "100": {
+      "top1_same_pct": 90.0,
+      "top5_overlap_mean": 0.26,
+      "spearman_mean": 0.1121,
+      "fidelity_mean": 0.9925
+    },
+    "200": {
+      "top1_same_pct": 90.0,
+      "top5_overlap_mean": 0.38,
+      "spearman_mean": 0.179,
+      "fidelity_mean": 0.9747
+    },
+    "500": {
+      "top1_same_pct": 100.0,
+      "top5_overlap_mean": 0.56,
+      "spearman_mean": 0.4015,
+      "fidelity_mean": 0.9381
+    },
+    "1000": {
+      "top1_same_pct": 100.0,
+      "top5_overlap_mean": 0.74,
+      "spearman_mean": 0.5681,
+      "fidelity_mean": 0.9249
+    },
+    "2000": {
+      "top1_same_pct": 100.0,
+      "top5_overlap_mean": 0.86,
+      "spearman_mean": 0.7406,
+      "fidelity_mean": 0.9191
+    },
+    "5000": {
+      "top1_same_pct": 100.0,
+      "top5_overlap_mean": 1.0,
+      "spearman_mean": 1.0,
+      "fidelity_mean": 0.9147
+    }
+  },
+  "top1_stable_from_copies": {
+    "21": 100,
+    "133": 100,
+    "156": 100,
+    "184": 100,
+    "198": 100,
+    "208": 500,
+    "216": 100,
+    "245": 100,
+    "249": 100,
+    "262": 100
+  },
+  "settings": {
+    "n_segments": 250,
+    "compactness": 10.0,
+    "n_samples": 1000,
+    "batch_size": 50,
+    "kernel_width": 0.25,
+    "ridge_alpha": 1.0,
+    "top_k": 5,
+    "seed": 0
+  },
+  "environment": {
+    "machine": "colab",
+    "gpu": "Tesla T4",
+    "code_commit": "fc5ccc1",
+    "date": "2026-12-13 14:06"
+  }
+}
