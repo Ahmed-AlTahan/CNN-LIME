@@ -21,7 +21,7 @@ Step 1: explanations of a few chosen test images, as figures and a table (notebo
 Step 2: every test image (notebook 07). Resumable, with backups to Google Drive while it runs.
   Outputs: outputs/lime_test/<model>/ -> Google Drive (everything) and results/lime_test/<model>/ (GitHub:
   the tables and summary figures; the per-image figures and data are too large for git).
-Step 3: how many copies are enough (notebook 08): a few random test images explained with 10 ... 5000 copies.
+Step 3: how many copies are enough (notebook 08): a few random test images explained with 1 ... 5000 copies.
   Outputs: outputs/lime_stability/<model>/ -> results/lime_stability/<model>/ (GitHub) and Google Drive."""
 
 import csv
@@ -552,8 +552,11 @@ def show_saved(out_dir, wrong_only=True, true_class=None, scene=None, n=4):
 
 STABILITY_COLUMNS = ["image", "img_path", "scene", "true", "pred", "correct", "explained_class", "prob",
                      "n_superpixels", "n_copies", "top1", "top5", "top1_same", "top5_overlap", "spearman",
-                     "fidelity_r2", "top1_weight", "top2_weight", "top1_gap"]
+                     "fidelity_r2", "top1_weight", "top2_weight", "top1_gap", "top1_ties"]
 # top1_gap = top-1 weight / top-2 weight: how clearly the top-1 superpixel wins (1 = a tie with the second one)
+# top1_ties = how many superpixels share the highest weight (1 = a clear top-1). With very few copies many
+# superpixels are hidden in exactly the same copies, get exactly the same weight, and the top-1 is undecided;
+# with 1 copy (the original image only) every weight is 0. A tied top-1 never counts as "the same".
 
 
 def stability_dir(model_name):
@@ -581,12 +584,23 @@ def random_test_images(model_name, n=10, seed=0):
 
 
 def _gap(w1, w2):
-    """top-1 weight / top-2 weight (how clearly the top-1 wins); large number if the second weight is about 0."""
+    """top-1 weight / top-2 weight (how clearly the top-1 wins); 1 if nothing has a positive weight (no winner),
+    a large number if only the top-1 has a positive weight."""
+    if w1 <= 1e-9:
+        return 1.0
     return float(w1 / w2) if w2 > 1e-9 else 1e6
 
 
+def _ties(w):
+    """How many superpixels share the highest weight (1 = a clear top-1)."""
+    top = w.max()
+    return int((np.abs(w - top) <= 1e-9 + 1e-6 * abs(top)).sum())
+
+
 def _spearman(a, b):
-    """Rank correlation of two weight vectors (1 = the same order of all superpixels)."""
+    """Rank correlation of two weight vectors (1 = the same order of all superpixels; 0 if one of them is flat)."""
+    if np.ptp(a) < 1e-12 or np.ptp(b) < 1e-12:
+        return 0.0
     ra, rb = np.argsort(np.argsort(a)), np.argsort(np.argsort(b))
     return float(np.corrcoef(ra, rb)[0, 1])
 
@@ -621,12 +635,14 @@ def copies_stability(model, images, s, sizes, out_dir, model_name):
         for n, fit in zip(sizes, fits):
             w = fit["weights"]
             order = np.argsort(w)[::-1]
+            ties = _ties(w)
             rows.append([e["image"], os.path.relpath(e["img_path"], config.ROOT).replace(os.sep, "/"), e["scene"],
                          true, name, int(pred == e["true"]), name, round(float(probs[0]), 4), n_sp, n,
-                         int(order[0]), " ".join(map(str, order[:s.top_k].tolist())), int(order[0] == np.argmax(ref)),
+                         int(order[0]), " ".join(map(str, order[:s.top_k].tolist())),
+                         int(ties == 1 and order[0] == np.argmax(ref)),
                          round(len(ref_top5 & set(order[:s.top_k].tolist())) / s.top_k, 2), round(_spearman(w, ref), 4),
                          round(fit["fidelity"], 4), round(float(w[order[0]]), 4), round(float(w[order[1]]), 4),
-                         round(_gap(w[order[0]], w[order[1]]), 3)])
+                         round(_gap(w[order[0]], w[order[1]]), 3), ties])
         tag = f"image{e['image']:03d}_scene{e['scene']:03d}_{_dash(true)}"
         np.savez_compressed(out_path(out_dir, "results", f"stability/lime_stability_{tag}.npz"),
                             segments=segments.astype(np.int16), probs=probs.astype(np.float32), sizes=np.array(sizes),
@@ -669,7 +685,9 @@ def _plot_stability_image(image_hwc, segments, fits, sizes, s, title, path):
         ax.imshow(w[segments], cmap="RdBu_r", vmin=-vmax, vmax=vmax, alpha=0.6)
         ax.contour(np.isin(segments, top), levels=[0.5], colors="lime", linewidths=1)
         ax.contour(segments == top[0], levels=[0.5], colors="yellow", linewidths=1.5)
-        ax.set_title(f"{n} copies\ntop-1 = #{top[0]}, R2 = {fit['fidelity']:.2f}", fontsize=10)
+        ties = _ties(w)
+        first = f"top-1 = #{top[0]}" if ties == 1 else f"top-1: tie of {ties}"
+        ax.set_title(f"{n} copies\n{first}, R2 = {fit['fidelity']:.2f}", fontsize=10)
     for ax in axes:
         ax.axis("off")
     fig.suptitle(title + "\n(red = supports, blue = against, yellow = top-1, green = top-5)", fontsize=11, fontweight="bold")
@@ -689,14 +707,22 @@ def summarize_stability(out_dir, model_name, s):
 
     has_gap = "top1_gap" in rows[0]     # tables saved before this column was added do not have it
 
+    has_ties = "top1_ties" in rows[0]
+
     def col(name, n):
         return np.array([float(r[name]) for r in rows if int(r["n_copies"]) == n])
+
+    def clean(fn, values, digits):
+        """Mean or median without NaN (fidelity is undefined with 1 copy); None if nothing is left."""
+        values = values[~np.isnan(values)]
+        return round(float(fn(values)), digits) if len(values) else None
 
     per_size = {n: {"top1_same_pct": round(100 * col("top1_same", n).mean(), 1),
                     "top5_overlap_mean": round(col("top5_overlap", n).mean(), 3),
                     "spearman_mean": round(col("spearman", n).mean(), 4),
-                    "fidelity_mean": round(col("fidelity_r2", n).mean(), 4),
-                    "top1_gap_median": round(float(np.median(col("top1_gap", n))), 2) if has_gap else None}
+                    "fidelity_mean": clean(np.mean, col("fidelity_r2", n), 4),
+                    "top1_gap_median": clean(np.median, col("top1_gap", n), 2) if has_gap else None,
+                    "top1_ties_mean": round(col("top1_ties", n).mean(), 1) if has_ties else None}
                 for n in sizes}
     # per image: from how many copies on the top-1 does not change any more
     stable_from = {}
@@ -714,29 +740,32 @@ def summarize_stability(out_dir, model_name, s):
         json.dump(summary, f, indent=2)
 
     print(f"Compared with the explanation from {sizes[-1]} copies ({len(images)} images):")
-    print(f"{'copies':>6} | top-1 same | top-1 / top-2 weight (median) | top-5 overlap | rank corr. | fidelity R2")
+    print(f"{'copies':>6} | top-1 same | top-1 ties (mean) | top-1 / top-2 weight (median) | top-5 overlap | "
+          f"rank corr. | fidelity R2")
     for n in sizes:
         p = per_size[n]
         gap = f"{p['top1_gap_median']:27.1f}x" if has_gap else f"{'-':>28}"
-        print(f"{n:6d} | {p['top1_same_pct']:9.0f}% | {gap} | {p['top5_overlap_mean']:13.2f} | "
-              f"{p['spearman_mean']:10.3f} | {p['fidelity_mean']:.3f}")
+        ties = f"{p['top1_ties_mean']:17.1f}" if has_ties else f"{'-':>17}"
+        fid = "-" if p["fidelity_mean"] is None else f"{p['fidelity_mean']:.3f}"
+        print(f"{n:6d} | {p['top1_same_pct']:9.0f}% | {ties} | {gap} | {p['top5_overlap_mean']:13.2f} | "
+              f"{p['spearman_mean']:10.3f} | {fid}")
     print("top-1 superpixel does not change any more from ... copies on (per image): "
           + ", ".join(f"image {k}: {v}" for k, v in stable_from.items()))
 
-    panels = [("top1_same", "top-1 same as reference (share)", np.mean)]
+    panels = [("top1_same", "top-1 same as reference (share)", np.nanmean)]
     if has_gap:
-        panels.append(("top1_gap", "how clearly the top-1 wins:\ntop-1 weight / top-2 weight (median; 1 = tie)", np.median))
-    panels += [("top5_overlap", "top-5 overlap with reference", np.mean),
-               ("spearman", "rank correlation of all weights", np.mean),
-               ("fidelity_r2", "fidelity R2", np.mean)]
-    ticks = [n for n in sizes if n in (10, 20, 50, 100, 200, 500, 1000, 2000, 5000)] or sizes
+        panels.append(("top1_gap", "how clearly the top-1 wins:\ntop-1 weight / top-2 weight (median; 1 = tie)", np.nanmedian))
+    panels += [("top5_overlap", "top-5 overlap with reference", np.nanmean),
+               ("spearman", "rank correlation of all weights", np.nanmean),
+               ("fidelity_r2", "fidelity R2", np.nanmean)]
+    ticks = [n for n in sizes if n in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000)] or sizes
     fig, axes = plt.subplots(1, len(panels), figsize=(5 * len(panels), 4.8))
     for ax, (key, label, stat) in zip(axes, panels):
         for k in images:
             pts = sorted((int(r["n_copies"]), float(r[key])) for r in rows if int(r["image"]) == k)
             ax.plot(*zip(*pts), color="#9aa7b8", lw=0.8, alpha=0.8)
         ax.plot(sizes, [stat(col(key, n)) for n in sizes], "o-", color="#C44E52", lw=2.5,
-                label=f"{'median' if stat is np.median else 'mean'} of the images")
+                label=f"{'median' if stat is np.nanmedian else 'mean'} of the images")
         ax.set_xscale("log")
         if key == "top1_gap":
             ax.set_yscale("log")
