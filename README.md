@@ -134,9 +134,9 @@ Google Drive (`thesis_results/lime_test/<model>/`) gets everything; GitHub (`res
 everything except the two `explanations/` folders (about 150 MB, too large for git).
 
 **Step 3**: `notebooks/08_lime_copies.ipynb` tests how many copies LIME needs. 10 random test images are explained
-with 100, 200, 500, 1000, 2000 and 5000 copies (same random seed, so the smaller sets are the first copies of the
-larger ones), and each explanation is compared with the 5000-copy one: same top-1 superpixel, top-5 overlap, rank
-correlation of all weights, fidelity. About 8 minutes on a Colab T4. Outputs in `outputs/lime_stability/<model>/`
+with 10, 20, ..., 100 copies and with 200, 500, 1000, 2000 and 5000 copies (same random seed, so the smaller sets are
+the first copies of the larger ones), and each explanation is compared with the 5000-copy one: same top-1 superpixel,
+how clearly the top-1 wins (top-1 weight / top-2 weight), top-5 overlap, rank correlation of all weights, fidelity. About 8 minutes on a Colab T4. Outputs in `outputs/lime_stability/<model>/`
 (GitHub and Google Drive): `<model>_lime_stability.csv`, `_lime_stability_summary.json`, `figures/<model>_lime_stability.png`,
 one figure and one `.npz` per image (probabilities of all 5000 copies, weights for every number of copies).
 

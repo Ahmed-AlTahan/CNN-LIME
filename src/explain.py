@@ -21,7 +21,7 @@ Step 1: explanations of a few chosen test images, as figures and a table (notebo
 Step 2: every test image (notebook 07). Resumable, with backups to Google Drive while it runs.
   Outputs: outputs/lime_test/<model>/ -> Google Drive (everything) and results/lime_test/<model>/ (GitHub:
   the tables and summary figures; the per-image figures and data are too large for git).
-Step 3: how many copies are enough (notebook 08): a few random test images explained with 100 ... 5000 copies.
+Step 3: how many copies are enough (notebook 08): a few random test images explained with 10 ... 5000 copies.
   Outputs: outputs/lime_stability/<model>/ -> results/lime_stability/<model>/ (GitHub) and Google Drive."""
 
 import csv
@@ -552,7 +552,8 @@ def show_saved(out_dir, wrong_only=True, true_class=None, scene=None, n=4):
 
 STABILITY_COLUMNS = ["image", "img_path", "scene", "true", "pred", "correct", "explained_class", "prob",
                      "n_superpixels", "n_copies", "top1", "top5", "top1_same", "top5_overlap", "spearman",
-                     "fidelity_r2", "top1_weight"]
+                     "fidelity_r2", "top1_weight", "top2_weight", "top1_gap"]
+# top1_gap = top-1 weight / top-2 weight: how clearly the top-1 superpixel wins (1 = a tie with the second one)
 
 
 def stability_dir(model_name):
@@ -577,6 +578,11 @@ def random_test_images(model_name, n=10, seed=0):
         print(f"{e['image']:5d} | {e['scene']:5d} | {config.CLASS_NAMES[e['true']]:14} | "
               f"{config.CLASS_NAMES[e['pred']]:14} | {os.path.basename(e['img_path'])}")
     return images
+
+
+def _gap(w1, w2):
+    """top-1 weight / top-2 weight (how clearly the top-1 wins); large number if the second weight is about 0."""
+    return float(w1 / w2) if w2 > 1e-9 else 1e6
 
 
 def _spearman(a, b):
@@ -619,7 +625,8 @@ def copies_stability(model, images, s, sizes, out_dir, model_name):
                          true, name, int(pred == e["true"]), name, round(float(probs[0]), 4), n_sp, n,
                          int(order[0]), " ".join(map(str, order[:s.top_k].tolist())), int(order[0] == np.argmax(ref)),
                          round(len(ref_top5 & set(order[:s.top_k].tolist())) / s.top_k, 2), round(_spearman(w, ref), 4),
-                         round(fit["fidelity"], 4), round(float(w[order[0]]), 4)])
+                         round(fit["fidelity"], 4), round(float(w[order[0]]), 4), round(float(w[order[1]]), 4),
+                         round(_gap(w[order[0]], w[order[1]]), 3)])
         tag = f"image{e['image']:03d}_scene{e['scene']:03d}_{_dash(true)}"
         np.savez_compressed(out_path(out_dir, "results", f"stability/lime_stability_{tag}.npz"),
                             segments=segments.astype(np.int16), probs=probs.astype(np.float32), sizes=np.array(sizes),
@@ -646,7 +653,11 @@ def copies_stability(model, images, s, sizes, out_dir, model_name):
 
 def _plot_stability_image(image_hwc, segments, fits, sizes, s, title, path):
     """One image: the input, then the importance heatmap for every number of copies (top-5 outlined)."""
-    fig, axes = plt.subplots(1, len(sizes) + 1, figsize=(3.6 * (len(sizes) + 1), 4.4))
+    n_panels = len(sizes) + 1
+    ncols = min(n_panels, 8)
+    nrows = int(np.ceil(n_panels / ncols))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(3.6 * ncols, 4.0 * nrows + 0.6), squeeze=False)
+    axes = axes.ravel()
     axes[0].imshow(image_hwc)
     axes[0].set_title("input")
     grey = image_hwc.mean(2)
@@ -662,7 +673,7 @@ def _plot_stability_image(image_hwc, segments, fits, sizes, s, title, path):
     for ax in axes:
         ax.axis("off")
     fig.suptitle(title + "\n(red = supports, blue = against, yellow = top-1, green = top-5)", fontsize=11, fontweight="bold")
-    fig.tight_layout(rect=(0, 0, 1, 0.9))
+    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=1 - 1.1 / (4.0 * nrows + 0.6), wspace=0.06, hspace=0.3)
     fig.savefig(path, dpi=80)
     plt.close(fig)
 
@@ -676,13 +687,17 @@ def summarize_stability(out_dir, model_name, s):
     sizes = sorted({int(r["n_copies"]) for r in rows})
     images = sorted({int(r["image"]) for r in rows})
 
+    has_gap = "top1_gap" in rows[0]     # tables saved before this column was added do not have it
+
     def col(name, n):
         return np.array([float(r[name]) for r in rows if int(r["n_copies"]) == n])
 
     per_size = {n: {"top1_same_pct": round(100 * col("top1_same", n).mean(), 1),
                     "top5_overlap_mean": round(col("top5_overlap", n).mean(), 3),
                     "spearman_mean": round(col("spearman", n).mean(), 4),
-                    "fidelity_mean": round(col("fidelity_r2", n).mean(), 4)} for n in sizes}
+                    "fidelity_mean": round(col("fidelity_r2", n).mean(), 4),
+                    "top1_gap_median": round(float(np.median(col("top1_gap", n))), 2) if has_gap else None}
+                for n in sizes}
     # per image: from how many copies on the top-1 does not change any more
     stable_from = {}
     for k in images:
@@ -699,27 +714,40 @@ def summarize_stability(out_dir, model_name, s):
         json.dump(summary, f, indent=2)
 
     print(f"Compared with the explanation from {sizes[-1]} copies ({len(images)} images):")
-    print(f"{'copies':>6} | top-1 same | top-5 overlap | rank corr. | fidelity R2")
+    print(f"{'copies':>6} | top-1 same | top-1 / top-2 weight (median) | top-5 overlap | rank corr. | fidelity R2")
     for n in sizes:
         p = per_size[n]
-        print(f"{n:6d} | {p['top1_same_pct']:9.0f}% | {p['top5_overlap_mean']:13.2f} | {p['spearman_mean']:10.3f} | "
-              f"{p['fidelity_mean']:.3f}")
+        gap = f"{p['top1_gap_median']:27.1f}x" if has_gap else f"{'-':>28}"
+        print(f"{n:6d} | {p['top1_same_pct']:9.0f}% | {gap} | {p['top5_overlap_mean']:13.2f} | "
+              f"{p['spearman_mean']:10.3f} | {p['fidelity_mean']:.3f}")
     print("top-1 superpixel does not change any more from ... copies on (per image): "
           + ", ".join(f"image {k}: {v}" for k, v in stable_from.items()))
 
-    fig, axes = plt.subplots(1, 4, figsize=(20, 4.6))
-    for ax, (key, label) in zip(axes, [("top1_same", "top-1 same as reference (share)"),
-                                       ("top5_overlap", "top-5 overlap with reference"),
-                                       ("spearman", "rank correlation of all weights"),
-                                       ("fidelity_r2", "fidelity R2")]):
+    panels = [("top1_same", "top-1 same as reference (share)", np.mean)]
+    if has_gap:
+        panels.append(("top1_gap", "how clearly the top-1 wins:\ntop-1 weight / top-2 weight (median; 1 = tie)", np.median))
+    panels += [("top5_overlap", "top-5 overlap with reference", np.mean),
+               ("spearman", "rank correlation of all weights", np.mean),
+               ("fidelity_r2", "fidelity R2", np.mean)]
+    ticks = [n for n in sizes if n in (10, 20, 50, 100, 200, 500, 1000, 2000, 5000)] or sizes
+    fig, axes = plt.subplots(1, len(panels), figsize=(5 * len(panels), 4.8))
+    for ax, (key, label, stat) in zip(axes, panels):
         for k in images:
             pts = sorted((int(r["n_copies"]), float(r[key])) for r in rows if int(r["image"]) == k)
             ax.plot(*zip(*pts), color="#9aa7b8", lw=0.8, alpha=0.8)
-        ax.plot(sizes, [col(key, n).mean() for n in sizes], "o-", color="#C44E52", lw=2.5, label="mean of the images")
+        ax.plot(sizes, [stat(col(key, n)) for n in sizes], "o-", color="#C44E52", lw=2.5,
+                label=f"{'median' if stat is np.median else 'mean'} of the images")
         ax.set_xscale("log")
+        if key == "top1_gap":
+            ax.set_yscale("log")
+            ax.axhline(1, color="black", lw=1, ls="--")
+            top = max(float(r["top1_gap"]) for r in rows)
+            yt = [t for t in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000) if t <= max(top, 2)]
+            ax.set_yticks(yt)
+            ax.set_yticklabels(yt)
         ax.minorticks_off()
-        ax.set_xticks(sizes)
-        ax.set_xticklabels(sizes, rotation=45)
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(ticks, rotation=45)
         ax.set(xlabel="number of copies", title=label)
         ax.grid(alpha=0.3)
     axes[0].legend(loc="lower right")
