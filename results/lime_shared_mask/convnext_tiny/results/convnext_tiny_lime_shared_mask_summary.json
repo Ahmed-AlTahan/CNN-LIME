@@ -1,0 +1,181 @@
+{
+  "model": "convnext_tiny",
+  "scenes": [
+    31,
+    38,
+    94,
+    127
+  ],
+  "all": {
+    "images": 60,
+    "pieces_mean": [
+      2.37,
+      1.37
+    ],
+    "top1_on_workpiece_pct": [
+      56.7,
+      71.7
+    ],
+    "workpiece_rank_median": [
+      1.0,
+      1.0
+    ],
+    "evidence_on_workpiece_mean": [
+      0.415,
+      0.448
+    ],
+    "fidelity_mean": [
+      0.873,
+      0.924
+    ],
+    "rank_better_same_worse": [
+      10,
+      44,
+      6
+    ],
+    "top1_gained_lost": [
+      10,
+      1
+    ]
+  },
+  "per_scene": {
+    "31": {
+      "images": 15,
+      "pieces_mean": [
+        2.33,
+        1.47
+      ],
+      "top1_on_workpiece_pct": [
+        60.0,
+        100.0
+      ],
+      "workpiece_rank_median": [
+        1.0,
+        1.0
+      ],
+      "evidence_on_workpiece_mean": [
+        0.6,
+        0.818
+      ],
+      "fidelity_mean": [
+        0.897,
+        0.956
+      ],
+      "rank_better_same_worse": [
+        3,
+        12,
+        0
+      ],
+      "top1_gained_lost": [
+        6,
+        0
+      ],
+      "reference": "yellow acryl"
+    },
+    "38": {
+      "images": 15,
+      "pieces_mean": [
+        3.07,
+        2.0
+      ],
+      "top1_on_workpiece_pct": [
+        0.0,
+        0.0
+      ],
+      "workpiece_rank_median": [
+        1.0,
+        2.0
+      ],
+      "evidence_on_workpiece_mean": [
+        0.492,
+        0.505
+      ],
+      "fidelity_mean": [
+        0.781,
+        0.814
+      ],
+      "rank_better_same_worse": [
+        4,
+        6,
+        5
+      ],
+      "top1_gained_lost": [
+        0,
+        0
+      ],
+      "reference": "white plastic"
+    },
+    "94": {
+      "images": 15,
+      "pieces_mean": [
+        1.87,
+        1.0
+      ],
+      "top1_on_workpiece_pct": [
+        93.3,
+        86.7
+      ],
+      "workpiece_rank_median": [
+        1.0,
+        1.0
+      ],
+      "evidence_on_workpiece_mean": [
+        0.168,
+        0.101
+      ],
+      "fidelity_mean": [
+        0.934,
+        0.95
+      ],
+      "rank_better_same_worse": [
+        0,
+        14,
+        1
+      ],
+      "top1_gained_lost": [
+        0,
+        1
+      ],
+      "reference": "steel"
+    },
+    "127": {
+      "images": 15,
+      "pieces_mean": [
+        2.2,
+        1.0
+      ],
+      "top1_on_workpiece_pct": [
+        73.3,
+        100.0
+      ],
+      "workpiece_rank_median": [
+        1.0,
+        1.0
+      ],
+      "evidence_on_workpiece_mean": [
+        0.401,
+        0.368
+      ],
+      "fidelity_mean": [
+        0.881,
+        0.978
+      ],
+      "rank_better_same_worse": [
+        3,
+        12,
+        0
+      ],
+      "top1_gained_lost": [
+        4,
+        0
+      ],
+      "reference": "white plastic"
+    }
+  },
+  "environment": {
+    "machine": "colab",
+    "gpu": "Tesla T4",
+    "code_commit": "b352a2b",
+    "date": "2026-12-29 21:45"
+  }
+}
