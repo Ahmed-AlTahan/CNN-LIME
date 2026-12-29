@@ -13,6 +13,7 @@ Five CNNs are compared on the same data and the same scene-wise split.
 | - | LIME explanations of a trained model (step 1: a few test images) | [06_lime.ipynb](notebooks/06_lime.ipynb) | [results/lime](results/lime) |
 | - | LIME explanations of every test image (step 2) | [07_lime_test_set.ipynb](notebooks/07_lime_test_set.ipynb) | [results/lime_test](results/lime_test) |
 | - | LIME: how many copies are enough? (step 3) | [08_lime_copies.ipynb](notebooks/08_lime_copies.ipynb) | [results/lime_stability](results/lime_stability) |
+| - | LIME: one superpixel mask for the whole scene (step 4) | [09_lime_shared_mask.ipynb](notebooks/09_lime_shared_mask.ipynb) | [results/lime_shared_mask](results/lime_shared_mask) |
 
 A results folder appears once its notebook has been run and saved.
 
@@ -27,9 +28,10 @@ src/
   report.py     test summary over seeds, per-class / per-scene analysis, all figures
   explain.py    LIME (own implementation, SLIC superpixels from scikit-image), example choice, LIME figures
   env.py        Colab or own computer, dataset download, saving results to GitHub / Google Drive
-notebooks/      one notebook per model (01-05) and for LIME (06-08); they only call the code in src/
+notebooks/      one notebook per model (01-05) and for LIME (06-09); they only call the code in src/
 results/        figures and result files of every model (no weights), written by the notebooks;
-                LIME results in results/lime/<model>/, results/lime_test/<model>/ and results/lime_stability/<model>/
+                LIME results in results/lime/<model>/, results/lime_test/<model>/,
+                results/lime_stability/<model>/ and results/lime_shared_mask/<model>/
 requirements.txt
 ```
 
@@ -139,6 +141,18 @@ the first copies of the larger ones), and each explanation is compared with the 
 how clearly the top-1 wins (top-1 weight / top-2 weight, number of tied top superpixels), top-5 overlap, rank correlation of all weights, fidelity. About 8 minutes on a Colab T4. Outputs in `outputs/lime_stability/<model>/`
 (GitHub and Google Drive): `<model>_lime_stability.csv`, `_lime_stability_summary.json`, `figures/<model>_lime_stability.png`,
 one figure and one `.npz` per image (probabilities of all 5000 copies, weights for every number of copies).
+
+**Step 4**: `notebooks/09_lime_shared_mask.ipynb` tests one superpixel mask for a whole scene. The 15 images of a scene
+differ only in the material, but SLIC cuts each image a little differently, so the workpiece is sometimes split into
+several superpixels. For a few scenes (127, 31, 38, 94) the image whose workpiece is covered by the fewest superpixels
+is chosen as the reference, and its superpixel mask is used for all 15 images of the scene. Every image is explained
+twice (its own superpixels and the shared mask, same copies and settings) and the two explanations are compared:
+superpixels on the workpiece, top-1 superpixel on the workpiece, rank of the workpiece superpixel, share of the
+positive evidence on the workpiece, fidelity. The bounding box from the label file is used only to choose the mask and
+to evaluate the explanations; the model never sees it. About 20 minutes on a Colab T4. Outputs in
+`outputs/lime_shared_mask/<model>/` (GitHub and Google Drive): `<model>_lime_shared_mask.csv` (two rows per image),
+`_lime_shared_mask_summary.json`, `figures/<model>_lime_shared_mask.png`, one figure per scene (own superpixels above,
+shared mask below) and one `.npz` per image.
 
 The notebooks use the analysed run of the model (best validation accuracy, from its `summary.json`). Its weights
 are taken from `outputs/<model>/weights/`, or else from Google Drive (`thesis_results/<model>/weights/`).

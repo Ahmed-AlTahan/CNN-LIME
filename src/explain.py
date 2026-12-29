@@ -22,7 +22,12 @@ Step 2: every test image (notebook 07). Resumable, with backups to Google Drive 
   Outputs: outputs/lime_test/<model>/ -> Google Drive (everything) and results/lime_test/<model>/ (GitHub:
   the tables and summary figures; the per-image figures and data are too large for git).
 Step 3: how many copies are enough (notebook 08): a few random test images explained with 1 ... 5000 copies.
-  Outputs: outputs/lime_stability/<model>/ -> results/lime_stability/<model>/ (GitHub) and Google Drive."""
+  Outputs: outputs/lime_stability/<model>/ -> results/lime_stability/<model>/ (GitHub) and Google Drive.
+Step 4: one superpixel mask per scene (notebook 09): every image of a few scenes explained with its own
+  superpixels and with the superpixels of the scene's image whose workpiece is cut into the fewest pieces.
+  Outputs: outputs/lime_shared_mask/<model>/ -> results/lime_shared_mask/<model>/ (GitHub) and Google Drive.
+  The workpiece box of the label files is used here only to choose that mask and to evaluate the
+  explanations; the model never sees it."""
 
 import csv
 import json
@@ -34,7 +39,7 @@ import time
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-from skimage.segmentation import mark_boundaries, slic
+from skimage.segmentation import find_boundaries, mark_boundaries, slic
 from sklearn.linear_model import Ridge
 
 import config
@@ -798,6 +803,318 @@ def show_stability(out_dir, n=10):
     for name in files:
         img = plt.imread(os.path.join(folder, name))
         fig = plt.figure(figsize=(22, 22 * img.shape[0] / img.shape[1]))
+        plt.imshow(img)
+        plt.axis("off")
+        plt.show()
+        plt.close(fig)
+
+
+# ---------------------------------------------------------------- step 4: one superpixel mask for the whole scene
+# The 15 images of a scene show the same machine from the same camera position; only the workpiece material
+# changes. SLIC still gives every image its own superpixels, and the workpiece is cut into 1 to 4 pieces
+# depending on the material (shiny metals into more). This step gives all 15 images of a scene the superpixels
+# of ONE image of that scene (the "reference mask"): the image whose workpiece is covered by the fewest
+# superpixels. Then the same LIME (same copies, same seed) is run with the image's own superpixels and with the
+# reference mask, and the two explanations are compared.
+# The workpiece box of the label file is used to choose the reference mask and to evaluate the explanations.
+# The model never sees it: it only gets the images and the copies, exactly as before.
+
+SHARED_COLUMNS = ["image", "img_path", "scene", "true", "pred", "correct", "prob", "mask", "reference",
+                  "n_superpixels", "n_cover", "wp_superpixel", "wp_cover", "wp_purity", "wp_rank", "wp_weight",
+                  "top1", "top1_on_wp", "top1_touches_wp", "top1_weight", "top1_gap", "wp_mass", "fidelity_r2"]
+# n_cover      superpixels that cover at least 10% of the workpiece box (how many pieces the workpiece is cut into)
+# wp_superpixel the superpixel that covers most of the box; wp_cover = its share of the box,
+#              wp_purity = its share that lies inside the box (low = it also contains a lot of background)
+# wp_rank      rank of wp_superpixel among all weights (1 = top-1), wp_weight = its weight
+# top1_on_wp   the top-1 superpixel covers at least half of the box; top1_touches_wp = it overlaps the box
+# wp_mass      share of all positive weight that lies on the box (a superpixel's weight is spread evenly over
+#              its pixels): how much of the evidence is on the workpiece
+
+
+def shared_mask_dir(model_name):
+    """outputs/lime_shared_mask/<model>/, emptied first: a new run replaces the earlier results."""
+    path = os.path.join(config.OUTPUT_DIR, "lime_shared_mask", model_name)
+    for sub in ("figures", "results"):
+        shutil.rmtree(os.path.join(path, sub), ignore_errors=True)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def workpiece_box(img_path):
+    """(y0, y1, x0, x1) of the workpiece in the 512 x 512 image, from the YOLO label file. Evaluation only."""
+    _, cx, cy, w, h = data.read_label(data._label_path(img_path))
+    size = config.IMG_SIZE if hasattr(config, "IMG_SIZE") else 512
+    cx, cy, w, h = cx * size, cy * size, w * size, h * size
+    return int(cy - h / 2), int(np.ceil(cy + h / 2)), int(cx - w / 2), int(np.ceil(cx + w / 2))
+
+
+def _cover(segments, box):
+    """Share of the box covered by every superpixel, and the share of every superpixel inside the box."""
+    y0, y1, x0, x1 = box
+    n = int(segments.max()) + 1
+    inside = np.bincount(segments[y0:y1, x0:x1].ravel(), minlength=n)
+    area = np.bincount(segments.ravel(), minlength=n)
+    return inside / inside.sum(), inside / np.maximum(area, 1)
+
+
+def scene_images(model_name, scenes):
+    """The 15 test images of each scene in `scenes`, with the analysed run's prediction."""
+    with open(_model_results(model_name, "predictions_test.csv")) as f:
+        rows = [dict(img_path=os.path.join(config.ROOT, r["img_path"]), scene=int(r["scene"]),
+                     true=int(r["true"]), pred=int(r["pred"]), image=k)
+                for k, r in enumerate(csv.DictReader(f), 1)]
+    out = {sc: sorted((r for r in rows if r["scene"] == sc), key=lambda r: r["true"]) for sc in scenes}
+    missing = [sc for sc, imgs in out.items() if not imgs]
+    if missing:
+        raise ValueError(f"scenes {missing} are not test scenes; test scenes: {sorted({r['scene'] for r in rows})}")
+    return out
+
+
+def choose_reference_masks(images_by_scene, s, reference="fewest"):
+    """For every scene: the superpixels of every image, and the reference mask.
+    reference = "fewest": the image whose workpiece is covered by the fewest superpixels (>= 10% of the box);
+    ties go to the image whose largest workpiece superpixel covers most of the box.
+    reference = a class name (e.g. "white plastic"): always that material's image."""
+    masks = {}
+    print(f"{'scene':>5} | superpixels covering the workpiece per material (reference in [ ])")
+    for sc, imgs in images_by_scene.items():
+        own, info = {}, []
+        for e in imgs:
+            seg = superpixels(data.load_image(e["img_path"]).permute(1, 2, 0).numpy(), s)
+            share, _ = _cover(seg, workpiece_box(e["img_path"]))
+            own[e["img_path"]] = seg
+            info.append((int((share >= 0.10).sum()), -float(share.max()), e))
+        if reference == "fewest":
+            ref = min(info, key=lambda t: (t[0], t[1]))[2]
+        else:
+            ref = next(e for _, _, e in info if config.CLASS_NAMES[e["true"]] == reference)
+        masks[sc] = dict(own=own, reference=ref, shared=own[ref["img_path"]], images=imgs)
+        print(f"{sc:5d} | " + "  ".join(
+            (f"[{config.CLASS_NAMES[e['true']]} {n}]" if e is ref else f"{config.CLASS_NAMES[e['true']]} {n}")
+            for n, _, e in info))
+    return masks
+
+
+def _evaluate(exp, box, s):
+    w, seg = exp["weights"], exp["segments"]
+    share, purity = _cover(seg, box)
+    order = np.argsort(w)[::-1]
+    rank = np.empty(len(w), int)
+    rank[order] = np.arange(1, len(w) + 1)
+    wp = int(np.argmax(share))
+    pos = np.clip(w, 0, None)
+    return dict(n_superpixels=len(w), n_cover=int((share >= 0.10).sum()), wp_superpixel=wp,
+                wp_cover=round(float(share[wp]), 3), wp_purity=round(float(purity[wp]), 3), wp_rank=int(rank[wp]),
+                wp_weight=round(float(w[wp]), 4), top1=int(order[0]), top1_on_wp=int(share[order[0]] >= 0.5),
+                top1_touches_wp=int(share[order[0]] > 0), top1_weight=round(float(w[order[0]]), 4),
+                top1_gap=round(_gap(w[order[0]], w[order[1]]), 3),
+                wp_mass=round(float((pos * purity).sum() / pos.sum()) if pos.sum() > 0 else 0.0, 4),
+                fidelity_r2=round(exp["fidelity"], 4))
+
+
+def shared_mask_experiment(model, masks, s, out_dir, model_name):
+    """LIME for the predicted class of every image twice: with its own superpixels and with the scene's
+    reference mask (same copies, same seed). Saves results/<model>_lime_shared_mask.csv (two rows per image),
+    one .npz per image (both masks and both weight vectors) and one figure per scene."""
+    if device.type != "cuda":
+        print("WARNING: no GPU - this takes a few minutes per image. Run it on Colab or the university computer.")
+    rows, t_start = [], time.time()
+    n_total, n_done = sum(len(m["own"]) for m in masks.values()), 0
+    for sc, m in masks.items():
+        ref_name = config.CLASS_NAMES[m["reference"]["true"]]
+        scene_items = []
+        for e in sorted((e for e in _scene_rows(m)), key=lambda e: e["true"]):
+            t0 = time.time()
+            image = data.load_image(e["img_path"])
+            pred = int(predict_proba(model, image.unsqueeze(0).to(device))[0].argmax())
+            box = workpiece_box(e["img_path"])
+            exps = {"own": lime_explain(model, image, pred, s, m["own"][e["img_path"]]),
+                    "shared": lime_explain(model, image, pred, s, m["shared"])}
+            true, name = config.CLASS_NAMES[e["true"]], config.CLASS_NAMES[pred]
+            evals = {}
+            for kind, exp in exps.items():
+                ev = _evaluate(exp, box, s)
+                evals[kind] = ev
+                rows.append([e["image"], os.path.relpath(e["img_path"], config.ROOT).replace(os.sep, "/"), sc, true,
+                             name, int(pred == e["true"]), round(exp["prob"], 4), kind, ref_name]
+                            + [ev[c] for c in SHARED_COLUMNS[9:]])
+            tag = f"scene{sc:03d}_{_dash(true)}"
+            np.savez_compressed(out_path(out_dir, "results", f"shared_mask/lime_shared_{tag}.npz"),
+                                own_segments=exps["own"]["segments"].astype(np.int16),
+                                shared_segments=exps["shared"]["segments"].astype(np.int16),
+                                own_weights=exps["own"]["weights"].astype(np.float32),
+                                shared_weights=exps["shared"]["weights"].astype(np.float32),
+                                box=np.array(box), target=pred, true=e["true"], scene=sc, reference=ref_name)
+            scene_items.append((image.permute(1, 2, 0).numpy(), exps, evals, true, name, box))
+            n_done += 1
+            o, sh = evals["own"], evals["shared"]
+            print(f"{n_done:3d}/{n_total} | scene {sc:3d} | {true:14} -> {name:14} | workpiece pieces "
+                  f"{o['n_cover']} -> {sh['n_cover']} | workpiece rank {o['wp_rank']:3d} -> {sh['wp_rank']:3d} | "
+                  f"top-1 on workpiece {'yes' if o['top1_on_wp'] else 'no '} -> {'yes' if sh['top1_on_wp'] else 'no '}"
+                  f" | {time.time() - t0:.0f}s")
+        _plot_shared_scene(scene_items, sc, ref_name, s,
+                           out_path(out_dir, "figures", f"shared_mask/lime_shared_scene{sc:03d}.png"))
+    with open(out_path(out_dir, "results", "lime_shared_mask.csv"), "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(SHARED_COLUMNS)
+        w.writerows(rows)
+    print(f"Done in {(time.time() - t_start) / 60:.1f} min. "
+          f"Saved {rel(out_path(out_dir, 'results', 'lime_shared_mask.csv'))}")
+    return rows
+
+
+def _scene_rows(m):
+    """The image rows of one scene, recovered from the masks dict (same order as scene_images)."""
+    return m["images"]
+
+
+def _zoom_panel(ax, image_hwc, exp, box, s, title):
+    w, seg = exp["weights"], exp["segments"]
+    vmax = np.abs(w).max() or 1.0
+    top = np.argsort(w)[::-1][:s.top_k]
+    ax.imshow(image_hwc.mean(2), cmap="gray")
+    ax.imshow(w[seg], cmap="RdBu_r", vmin=-vmax, vmax=vmax, alpha=0.6)
+    ax.contour(find_boundaries(seg, mode="thin"), levels=[0.5], colors="white", linewidths=0.4, alpha=0.6)
+    ax.contour(np.isin(seg, top), levels=[0.5], colors="lime", linewidths=1)
+    ax.contour(seg == top[0], levels=[0.5], colors="yellow", linewidths=1.8)
+    y0, y1, x0, x1 = box
+    ax.add_patch(plt.Rectangle((x0, y0), x1 - x0, y1 - y0, fill=False, ec="#00e000", lw=1.6, ls="--"))
+    z = max(48, int(max(y1 - y0, x1 - x0) * 1.7))
+    cy, cx = (y0 + y1) / 2, (x0 + x1) / 2
+    zx, zy = min(max(cx - z, 0), 512 - 2 * z), min(max(cy - z, 0), 512 - 2 * z)
+    ax.set_xlim(zx, zx + 2 * z)
+    ax.set_ylim(zy + 2 * z, zy)
+    ax.set_title(title, fontsize=9)
+    ax.axis("off")
+
+
+def _plot_shared_scene(items, sc, ref_name, s, path):
+    """One scene: for every material its own superpixels (upper row) and the reference mask (lower row),
+    zoomed on the workpiece. 5 materials per pair of rows."""
+    ncols = 5
+    groups = [items[i:i + ncols] for i in range(0, len(items), ncols)]
+    fig, axes = plt.subplots(2 * len(groups), ncols, figsize=(3.4 * ncols, 3.7 * 2 * len(groups)), squeeze=False)
+    for g, group in enumerate(groups):
+        for j in range(ncols):
+            for r, kind in enumerate(("own", "shared")):
+                ax = axes[2 * g + r, j]
+                if j >= len(group):
+                    ax.axis("off")
+                    continue
+                image_hwc, exps, evals, true, name, box = group[j]
+                ev = evals[kind]
+                label = "own mask" if kind == "own" else f"mask of {ref_name}"
+                wrong = "" if true == name else f" (pred. {name})"
+                _zoom_panel(ax, image_hwc, exps[kind], box, s,
+                            f"{true}{wrong}\n{label}: {ev['n_cover']} piece{'s' if ev['n_cover'] > 1 else ''}, "
+                            f"workpiece rank {ev['wp_rank']}\nR2 = {ev['fidelity_r2']:.2f}, "
+                            f"evidence on workpiece {100 * ev['wp_mass']:.0f}%")
+    fig.suptitle(f"Scene {sc}: own superpixels (upper rows) vs. the superpixels of the {ref_name} image (lower rows)\n"
+                 "red = supports the prediction, blue = against, yellow = top-1, green = top-5, "
+                 "dashed green = workpiece box", fontsize=12, fontweight="bold")
+    fig.subplots_adjust(left=0.01, right=0.99, bottom=0.01, top=1 - 1.0 / (3.7 * 2 * len(groups)),
+                        wspace=0.06, hspace=0.42)
+    fig.savefig(path, dpi=75)
+    plt.close(fig)
+
+
+def summarize_shared_mask(out_dir, model_name):
+    """Own superpixels vs. the scene's reference mask, over all images and per scene: how many pieces the
+    workpiece is cut into, how often the top-1 superpixel is on the workpiece, the workpiece's rank, the share
+    of the evidence on the workpiece and the fidelity. Saves <model>_lime_shared_mask_summary.json and
+    <model>_lime_shared_mask.png. Only reads the saved table."""
+    with open(out_path(out_dir, "results", "lime_shared_mask.csv"), newline="") as f:
+        rows = list(csv.DictReader(f))
+    own = {r["img_path"]: r for r in rows if r["mask"] == "own"}
+    shr = {r["img_path"]: r for r in rows if r["mask"] == "shared"}
+    keys = sorted(own)
+    scenes = sorted({int(r["scene"]) for r in rows})
+
+    def v(table, col, ks=keys):
+        return np.array([float(table[k][col]) for k in ks])
+
+    def block(ks):
+        o_rank, s_rank = v(own, "wp_rank", ks), v(shr, "wp_rank", ks)
+        o_top, s_top = v(own, "top1_on_wp", ks), v(shr, "top1_on_wp", ks)
+        return {"images": len(ks),
+                "pieces_mean": [round(v(own, "n_cover", ks).mean(), 2), round(v(shr, "n_cover", ks).mean(), 2)],
+                "top1_on_workpiece_pct": [round(100 * o_top.mean(), 1), round(100 * s_top.mean(), 1)],
+                "workpiece_rank_median": [float(np.median(o_rank)), float(np.median(s_rank))],
+                "evidence_on_workpiece_mean": [round(v(own, "wp_mass", ks).mean(), 3), round(v(shr, "wp_mass", ks).mean(), 3)],
+                "fidelity_mean": [round(v(own, "fidelity_r2", ks).mean(), 3), round(v(shr, "fidelity_r2", ks).mean(), 3)],
+                "rank_better_same_worse": [int((s_rank < o_rank).sum()), int((s_rank == o_rank).sum()),
+                                           int((s_rank > o_rank).sum())],
+                "top1_gained_lost": [int(((s_top == 1) & (o_top == 0)).sum()), int(((s_top == 0) & (o_top == 1)).sum())]}
+
+    summary = {"model": model_name, "scenes": scenes, "all": block(keys),
+               "per_scene": {sc: dict(block([k for k in keys if int(own[k]["scene"]) == sc]),
+                                      reference=own[next(k for k in keys if int(own[k]["scene"]) == sc)]["reference"])
+                             for sc in scenes},
+               "environment": env.info()}
+    with open(out_path(out_dir, "results", "lime_shared_mask_summary.json"), "w") as f:
+        json.dump(summary, f, indent=2)
+
+    def show(name, b):
+        print(f"{name}  ({b['images']} images)")
+        print(f"  {'':34} {'own mask':>10} {'shared mask':>12}")
+        for label, key, fmt in [("pieces covering the workpiece", "pieces_mean", "{:.2f}"),
+                                ("top-1 on the workpiece", "top1_on_workpiece_pct", "{:.0f}%"),
+                                ("workpiece rank (median)", "workpiece_rank_median", "{:.0f}"),
+                                ("evidence on the workpiece", "evidence_on_workpiece_mean", "{:.2f}"),
+                                ("fidelity R2", "fidelity_mean", "{:.2f}")]:
+            a, c = b[key]
+            print(f"  {label:34} {fmt.format(a):>10} {fmt.format(c):>12}")
+        bt, sm, wr = b["rank_better_same_worse"]
+        print(f"  workpiece rank with the shared mask: better in {bt}, same in {sm}, worse in {wr} images")
+        g, l = b["top1_gained_lost"]
+        print(f"  top-1 on the workpiece: gained in {g}, lost in {l} images")
+
+    show("ALL SCENES", summary["all"])
+    for sc in scenes:
+        show(f"scene {sc} (reference mask: {summary['per_scene'][sc]['reference']})", summary["per_scene"][sc])
+
+    fig, axes = plt.subplots(1, 3, figsize=(18, 5.2))
+    o_rank, s_rank = v(own, "wp_rank"), v(shr, "wp_rank")
+    ax = axes[0]
+    ax.scatter(o_rank, s_rank, s=28, color="#2a78d6", alpha=0.75, edgecolors="white")
+    lim = [0.8, max(o_rank.max(), s_rank.max()) * 1.3]
+    ax.plot(lim, lim, color="black", lw=1, ls="--")
+    ax.set(xscale="log", yscale="log", xlim=lim, ylim=lim, xlabel="workpiece rank with its own superpixels",
+           ylabel="workpiece rank with the shared mask", title="workpiece rank (1 = top-1)\nbelow the line = better with the shared mask")
+    o_mass, s_mass = v(own, "wp_mass"), v(shr, "wp_mass")
+    ax = axes[1]
+    ax.scatter(o_mass, s_mass, s=28, color="#eb6834", alpha=0.75, edgecolors="white")
+    ax.plot([0, 1], [0, 1], color="black", lw=1, ls="--")
+    ax.set(xlim=(0, 1), ylim=(0, 1), xlabel="own superpixels", ylabel="shared mask",
+           title="share of the evidence on the workpiece\nabove the line = better with the shared mask")
+    ax = axes[2]
+    x = np.arange(len(scenes) + 1)
+    names = [f"scene {sc}" for sc in scenes] + ["all"]
+    blocks = [summary["per_scene"][sc] for sc in scenes] + [summary["all"]]
+    ax.bar(x - 0.2, [b["top1_on_workpiece_pct"][0] for b in blocks], 0.4, color="#9aa7b8", label="own superpixels")
+    ax.bar(x + 0.2, [b["top1_on_workpiece_pct"][1] for b in blocks], 0.4, color="#2a78d6", label="shared mask")
+    ax.set_xticks(x)
+    ax.set_xticklabels(names, rotation=30)
+    ax.set(ylim=(0, 105), ylabel="% of images", title="top-1 superpixel on the workpiece")
+    ax.legend(loc="lower right")
+    for a in axes:
+        a.grid(alpha=0.3)
+    fig.suptitle(f"One superpixel mask per scene vs. own superpixels - {model_name}", fontsize=13, fontweight="bold")
+    fig.tight_layout()
+    path = out_path(out_dir, "figures", "lime_shared_mask.png")
+    fig.savefig(path, dpi=100)
+    plt.show()
+    plt.close(fig)
+    print(f"Saved {rel(path)}")
+    return summary
+
+
+def show_shared_mask(out_dir):
+    """Shows the saved per-scene figures. Nothing is recomputed."""
+    folder = os.path.join(out_dir, "figures", "shared_mask")
+    for name in sorted(os.listdir(folder)):
+        img = plt.imread(os.path.join(folder, name))
+        fig = plt.figure(figsize=(18, 18 * img.shape[0] / img.shape[1]))
         plt.imshow(img)
         plt.axis("off")
         plt.show()

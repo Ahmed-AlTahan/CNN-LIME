@@ -2,7 +2,8 @@
 scene-grouped batches and the GPU augmentation.
 
 Only the class id of each label file is used. The bounding-box coordinates are read
-only by `check_scene_grouping`, a sanity check of the dataset; no model ever sees them."""
+only by `check_scene_grouping`, a sanity check of the dataset, and by the LIME analysis
+(explain.workpiece_box) to evaluate explanations; no model ever sees them."""
 
 import math
 import os
